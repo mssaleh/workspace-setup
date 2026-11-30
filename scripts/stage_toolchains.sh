@@ -111,8 +111,9 @@ agent_browser_ensure_browser() {
   if [[ "$OS_KIND" == macos ]]; then tool="$BREW_PREFIX/bin/agent-browser"
   else tool="$HOME/.npm/packages/bin/agent-browser"; fi
   [[ -x "$tool" ]] || { warn "agent-browser is missing at $tool"; return 1; }
+  # doctor exits 1 when a check fails (0.45); the reported status decides.
   status=$("$tool" doctor --offline --quick --json </dev/null 2>/dev/null \
-    | jq -r '.checks[]? | select(.id == "chrome.installed") | .status' 2>/dev/null)
+    | jq -r '.checks[]? | select(.id == "chrome.installed") | .status' 2>/dev/null) || true
   if [[ "$status" == pass ]]; then
     ok "agent-browser finds a Chrome to drive"
     return 0

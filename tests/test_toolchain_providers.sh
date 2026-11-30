@@ -276,4 +276,18 @@ printf 'user content\n' > "$HOME/.local/bin/copilot"
 if install_coding_agents >/dev/null 2>&1; then exit 1; fi
 [[ "$(cat "$HOME/.local/bin/copilot")" == 'user content' ]]
 
+# A host with no Chrome: agent-browser 0.45's doctor reports the failed check
+# and exits 1. Called outright, as setup.sh's stage does, so errexit applies.
+mkdir -p "$HOME/.npm/packages/bin"
+cat > "$HOME/.npm/packages/bin/agent-browser" <<EOF
+#!/bin/sh
+case "\$1" in
+  doctor) printf '{"checks":[{"id":"chrome.installed","status":"fail"}]}\\n'; exit 1 ;;
+  install) : > "$TEST_TMP/agent-browser-install" ;;
+esac
+EOF
+chmod +x "$HOME/.npm/packages/bin/agent-browser"
+agent_browser_ensure_browser >/dev/null
+[[ -e "$TEST_TMP/agent-browser-install" ]]
+
 printf 'toolchain provider tests: ok\n'
