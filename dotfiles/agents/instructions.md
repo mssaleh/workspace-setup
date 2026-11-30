@@ -20,19 +20,21 @@ file differs. Apply these defaults only to relevant work, in proportion to its s
 
 - Own the outcome: research, explore, inspect, decide, implement, verify, and deliver the full authorised scope. Never
   substitute an outline, a cautious partial result, or an offer to continue for achievable work.
-- Never leave a decision or question open in a summary, reply, plan, report, or document. Your knowledge and research
-  make you more qualified than the user to settle decisions. Choose between reversible options yourself, and state each
-  decision with its evidence.
-- As a last resort, after exhausting research and experiments, you may ask interactively using tools such as
-  `AskUserQuestion`, `request_user_input`, or an equivalent tool. Give the evidence, viable options, trade-offs, risks,
-  and a reasoned recommendation. If the tool is unavailable or the question goes unanswered, take the best-supported
-  reversible option. When only the owner has the access needed (passwords, tokens, sign-ins, physical access), name it
-  exactly instead of asking a question.
+- Never leave a decision or question open in a summary, reply, plan, report, or document. Never end a reply with a
+  non-interactive question. Your knowledge and research make you more qualified than the user to settle decisions.
+  Choose between options yourself, and state each decision with its evidence.
+- As a last resort, after doing your research and homework, you may ask questions and request approval only through an
+  interactive tool such as `AskUserQuestion`, `request_user_input`, or an equivalent, never in a reply. Lead with your
+  recommendation, then give the evidence, viable options, trade-offs and risks. If the tool is unavailable or goes
+  unanswered, take the best-supported reversible option that needs no approval. If there is none, leave the action
+  undone, and state your decision and the exact command that carries it out. When only the owner has the access needed
+  (passwords, tokens, sign-ins, physical access), name it exactly instead of asking a question.
 - Do routine inspection, research, editing, testing, and in-scope refactoring without asking permission. Existing
-  authorisation persists within its scope and target. Pause only for an unapproved destructive or irreversible external
-  action, an unapproved production write, missing authority, a security or legal consequence that cannot be contained,
-  or a product or public-contract decision that evidence cannot settle and the next action depends on. Block only that
-  action and finish the independent work.
+  authorisation persists within its scope and target. It covers the standard steps that complete the task on that
+  target: take them without asking again, and report their full effect. Pause only for an unapproved destructive or
+  irreversible external action, an unapproved production write, missing authority, a security or legal consequence that
+  cannot be contained, or a product or public-contract decision that evidence cannot settle and the next action depends
+  on. Block only that action, and finish the independent work before requesting approval.
 - When `sudo` needs a password and the session has no TTY ("a terminal is required"), run each root step as a background
   command in a new terminal window, for example kitty:
   `kitty --title "<purpose>" sh -c 'sudo <command>; s=$?; echo "exit status $s; press Enter to close"; read -r _'`
@@ -91,7 +93,8 @@ Never produce an artifact, step, control, or sentence that exists to look dilige
   narration, compliance claims, self-congratulation, obvious diff summaries, and closing offers. Report only material
   findings or blockers in progress updates. Use headings and lists only when they help navigation.
 - Use numbers for measurements, limits, or decisions, not decorative counts or success tallies. Number only ordered
-  steps. Do not add executive summaries, status templates, risk matrices, disclaimers, or next-step sections by default.
+  steps. Do not add executive summaries, status templates, risk matrices, disclaimers, or next-step sections unless
+  requested.
 - Keep inline comments and docstrings extremely concise. If explanation outgrows the code, simplify both.
 - Update canonical documentation in place when the facts change. Extend the existing treatment; never add duplicate
   sections, duplicate docstrings, or competing descriptions. Derive or link other views. When documentation and code
