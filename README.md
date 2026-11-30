@@ -951,8 +951,8 @@ names from their `SKILL.md` frontmatter. Discover names with
 `npx skills add <source> -l`.
 
 The core selections teach GitHub CLI, uv, Ruff, Bun, fd, ripgrep, fzf, RTK, jq,
-yq, Pandoc, ShellCheck, FFmpeg, Docker and Compose, Google Cloud CLI, AWS
-sign-in, the Cloudflare `cf` CLI, and agent-browser. Anthropic's `skill-creator`,
+yq, Pandoc, ShellCheck, Docker and Compose, Google Cloud CLI, AWS sign-in, the
+Cloudflare `cf` CLI, and agent-browser. Anthropic's `skill-creator`,
 `mcp-builder`, `webapp-testing`, `docx`, `pdf`, `pptx`, and `xlsx` skills and
 Vercel's `find-skills` complete it. Run `bash setup.sh agents --only skills` to
 sync them on an existing host.
