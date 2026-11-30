@@ -35,6 +35,8 @@ repo_dir() { printf '%s\n' "$REPO_DIR"; }
 # shellcheck disable=SC1091
 . "$TEST_ROOT/lib/log.sh"
 # shellcheck disable=SC1091
+. "$TEST_ROOT/lib/os.sh"
+# shellcheck disable=SC1091
 . "$TEST_ROOT/lib/config.sh"
 # shellcheck disable=SC1091
 . "$TEST_ROOT/scripts/stage_dotfiles.sh"

@@ -159,14 +159,47 @@ mcp_target_matches() {
   if [[ "$1" == stdio ]]; then mcp_stdio_matches "$(mcp_target_package "$2")" "$3"; else [[ "$2" == "$3" ]]; fi
 }
 
+# Playwright MCP defaults to headed Chrome. An existing argument list is a
+# user choice, just as it is for any other stdio row without declared args.
+mcp_playwright_headless() {
+  [[ "${MCP_HEADLESS:-0}" == 1 && "$1" == playwright && "$2" == stdio && "$3" == '@playwright/mcp@latest' ]]
+}
+
+mcp_stock_playwright_command() {
+  [[ "$2" == $'npx\t-y\t@playwright/mcp@latest' ]] && ! agent_playwright_has_settings "$1"
+}
+
+mcp_install_headless_playwright() {
+  local agent="$1" target="$2" got actual command
+  got=$(agent_mcp_target "$agent" playwright)
+  actual=${got#*$'\t'}; actual=${actual%$'\t'*}
+  if [[ "$got" == stdio$'\t'*$'\t'false ]] && mcp_target_matches stdio "$target" "$actual"; then
+    command=$(agent_mcp_command "$agent" playwright)
+    if ! mcp_stock_playwright_command "$agent" "$command"; then
+      case "$agent" in
+        github-copilot) run copilot mcp enable playwright; return ;;
+        antigravity) run agy mcp enable playwright; return ;;
+      esac
+      if agent_playwright_has_settings "$agent"; then
+        warn "$agent: enable the customized Playwright entry in its configuration"
+        return 1
+      fi
+      mcp_install "$agent" playwright stdio "$target" "$command"
+      return
+    fi
+  fi
+  mcp_install "$agent" playwright stdio "$target"
+}
+
 # "<missing agents>|<wrong agents>|<what the wrong ones point at>". Strings, not
 # arrays: bash 3.2 calls an empty array unbound under `set -u`, and a settled
 # host leaves all three empty.
 mcp_row_state() {
   local name="$1" transport="$2" target="$3" agents="$4"
-  local want_kind got kind rest actual on agent missing="" wrong="" detail="" want_args="" args
+  local want_kind got kind rest actual on agent missing="" wrong="" detail="" want_args="" args command headless=0
   want_kind=$(mcp_expected_kind "$transport")
   [[ "$transport" != stdio ]] || want_args=$(mcp_target_args "$target")
+  if mcp_playwright_headless "$name" "$transport" "$target"; then headless=1; fi
   while IFS= read -r agent; do
     [[ -n "$agent" ]] || continue
     if mcp_optional_absent "$agent"; then continue; fi
@@ -183,9 +216,13 @@ mcp_row_state() {
     fi
     # Declared arguments are part of the target; undeclared ones are the user's.
     args=""
-    [[ -z "$want_args" ]] || args=$(mcp_command_args "$(agent_mcp_command "$agent" "$name")")
-    if [[ "$args" != "$want_args" ]]; then
+    command=""
+    if [[ -n "$want_args" || "$headless" == 1 ]]; then command=$(agent_mcp_command "$agent" "$name"); fi
+    if [[ -n "$want_args" ]]; then args=$(mcp_command_args "$command"); fi
+    if [[ -n "$want_args" && "$args" != "$want_args" ]]; then
       wrong="${wrong:+$wrong,}$agent"; detail="${detail:+$detail; }$agent → arguments '${args}'"
+    elif ((headless)) && mcp_stock_playwright_command "$agent" "$command"; then
+      wrong="${wrong:+$wrong,}$agent"; detail="${detail:+$detail; }$agent → using Playwright's headed default"
     elif [[ "$on" == false ]]; then
       wrong="${wrong:+$wrong,}$agent"; detail="${detail:+$detail; }$agent → disabled"
     fi
@@ -197,6 +234,10 @@ mcp_row_state() {
 # that lack it get that rather than the manifest spelling. Disagreement falls back.
 mcp_host_target() {
   local name="$1" transport="$2" target="$3" agents="$4" agent got actual candidate seen=""
+  if mcp_playwright_headless "$name" "$transport" "$target"; then
+    printf '%s --headless --sandbox\n' "$target"
+    return
+  fi
   # Declared arguments are written as declared, never copied from another agent.
   if [[ "$transport" == stdio && -z "$(mcp_target_args "$target")" ]]; then
     while IFS= read -r agent; do
@@ -216,7 +257,7 @@ mcp_host_target() {
 
 # Only the agents that need work are named, so a settled host writes nothing.
 mcp_converge() {
-  local row name transport target agents state missing wrong detail agent f fix use encoded
+  local row name transport target agents state missing wrong detail agent f fix use encoded headless
   agent_mcp_table > /dev/null \
     || { problem "mcp: cannot read effective agent configuration"; return 1; }
   while IFS= read -r row; do
@@ -239,17 +280,26 @@ mcp_converge() {
     use=$(mcp_host_target "$name" "$transport" "$target" "$agents" command)
     encoded=""
     if [[ "$use" == *$'\t'* ]]; then encoded=${use#*$'\t'}; use=${use%%$'\t'*}; fi
-    if [[ "$use" == "$target" ]]; then
+    headless=0
+    if mcp_playwright_headless "$name" "$transport" "$target"; then
+      headless=1
+      delta "configuring $name in $fix"
+    elif [[ "$use" == "$target" ]]; then
       delta "installing $name into $fix"
-    else
+    elif [[ -n "$encoded" ]]; then
       delta "installing $name into $fix as $use, which the other agents already run"
+    else
+      delta "installing $name into $fix as $use"
     fi
     while IFS= read -r f; do [[ -n "$f" ]] && plan "mcp:$f:$name"; done \
       < <(printf '%s\n' "$fix" | tr ',' '\n')
     while IFS= read -r agent; do
       [[ -n "$agent" ]] || continue
-      mcp_install "$agent" "$name" "$transport" "$use" "$encoded" \
-        || problem "mcp: native command failed for '$name' in $agent"
+      if ((headless)); then
+        mcp_install_headless_playwright "$agent" "$use"
+      else
+        mcp_install "$agent" "$name" "$transport" "$use" "$encoded"
+      fi || problem "mcp: could not configure '$name' in $agent"
     done < <(printf '%s\n' "$fix" | tr ',' '\n')
     if [[ -z "${DRY_RUN:-}" ]]; then
       agent_mcp_invalidate
@@ -397,7 +447,9 @@ mcp_report_variants() {
   while IFS= read -r row; do
     transport=$(manifest_field "$row" 2); [[ "$transport" == stdio ]] || continue
     name=$(manifest_field "$row" 1)
-    target=$(mcp_target_package "$(manifest_field "$row" 3)")
+    target=$(manifest_field "$row" 3)
+    if mcp_playwright_headless "$name" "$transport" "$target"; then continue; fi
+    target=$(mcp_target_package "$target")
     agents=$(mcp_row_agents "$transport" "$(manifest_field "$row" 4)")
     seen=""; split=""; where=""; held=""; started=""
     while IFS= read -r agent; do

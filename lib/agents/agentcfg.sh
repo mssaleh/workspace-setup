@@ -107,13 +107,23 @@ json_mcp_block() {
         if (rest != "") {
           printf "%s\tstdio\t%s\t%s", name, rest, enabled
           if (full) {
-            printf "\t%s", cmd
+            printf "\t%s\t%s", (custom ? "custom" : "plain"), cmd
             for (i = first; i <= na; i++) printf "\t%s", arg[i]
           }
         }
       }
       if (url != "" || rest != "") printf "\n"
       name = ""; url = ""; cmd = ""; na = 0; enabled = "true"
+    }
+    function server_field() {
+      return full && inblock && want != "codex" && depth == blockdepth + 1
+    }
+    function record_key(k) {
+      if (server_field()) {
+        if (k == "tools") tool_count = 0
+        else if (k !~ /^(command|args|type|url|serverUrl|enabled|disabled|source|env|environment)$/) custom = 1
+      } else if (full && inblock && want != "codex" && depth > blockdepth + 1 &&
+                 key[blockdepth + 1] ~ /^(env|environment)$/) custom = 1
     }
     # The field is the key most recently seen at this depth. Derived here, not at
     # the call site: minified, `"url":"X","enabled":true}` closes on the brace.
@@ -129,6 +139,12 @@ json_mcp_block() {
       if (want == "codex" && depth == 1 && key[depth] == "name") { name = v; return }
       if (depth != blockdepth + 1 && !(want == "codex" && depth == 2 && key[1] == "transport")) return
       if (inarr) { arg[++na] = v; return }
+      if (server_field()) {
+        # Copilot adds source=user and tools=["*"] to its native readback.
+        if (key[depth] == "source" && v != "user") custom = 1
+        if (key[depth] == "tools") { tool_count++; if (v != "*") custom = 1 }
+        if (key[depth] ~ /^(env|environment)$/ && v != "null") custom = 1
+      }
       # agy 1.5.17 writes serverUrl; its documentation also accepts url.
       if (key[depth] == "url" || key[depth] == "serverUrl") url = v
       else if (key[depth] == "command") cmd = v
@@ -149,13 +165,13 @@ json_mcp_block() {
         if (c == "\"") { instr = 1; buf = ""; i++; continue }
         if (c == "/" && substr(line, i+1, 1) == "/") break            # line comment
         if (c == "/" && substr(line, i+1, 1) == "*") { incomment = 1; i += 2; continue }
-        if (c == ":") { key[depth] = tok; havetok = 0; expect = 1; i++; continue }
+        if (c == ":") { record_key(tok); key[depth] = tok; havetok = 0; expect = 1; i++; continue }
         if (c == "{") {
           depth++
           path = ""
           for (d = 1; d < depth; d++) path = path (d > 1 ? "." : "") key[d]
           if (want != "codex" && want != "plugins" && want != "marketplaces" && path == want) { inblock = 1; blockdepth = depth }
-          if (inblock && depth == blockdepth + 1) { name = key[depth - 1]; url = ""; cmd = ""; na = 0; enabled = "true"; scope = "" }
+          if (inblock && depth == blockdepth + 1) { name = key[depth - 1]; url = ""; cmd = ""; na = 0; enabled = "true"; scope = ""; custom = 0 }
           expect = 0; havetok = 0; i++; continue
         }
         if (c == "}") {
@@ -166,7 +182,11 @@ json_mcp_block() {
           depth--; expect = 0; i++; continue
         }
         if (c == "[") { if (inblock && (depth == blockdepth + 1 || (want == "codex" && depth == 2)) && (key[depth] == "command" || key[depth] == "args")) inarr = 1; i++; continue }
-        if (c == "]") { if (havetok) { value(tok); havetok = 0 } inarr = 0; i++; continue }
+        if (c == "]") {
+          if (havetok) { value(tok); havetok = 0 }
+          if (server_field() && key[depth] == "tools" && tool_count != 1) custom = 1
+          inarr = 0; i++; continue
+        }
         if (c == ",") { if (havetok) { value(tok); havetok = 0 } expect = 0; i++; continue }
         if (c ~ /[[:space:]]/) { i++; continue }
         # a bare token: true, false, a number
@@ -238,11 +258,32 @@ agent_mcp_target() {
   agent_mcp_table | awk -F'\t' -v a="$1" -v n="$2" '$1 == a && $2 == n { print $3"\t"$4"\t"$5; exit }'
 }
 
+# Codex 0.172's readback omits settings such as enabled_tools. Recognize
+# the user stanza written by `codex mcp add` before replacing the entry.
+agent_playwright_has_settings() {
+  if [[ "$1" == codex ]]; then
+    ! awk '
+      /^[[:space:]]*\[/ {
+        stock = ($0 ~ /^\[mcp_servers\.playwright\][[:space:]]*$/)
+        if (stock) found = 1
+        else if ($0 ~ /mcp_servers.*playwright/) custom = 1
+        next
+      }
+      stock && !/^[[:space:]]*(command = ".*"|args = \[.*\]|enabled = (true|false))?[[:space:]]*(#.*)?$/ {
+        custom = 1
+      }
+      END { exit (!found || custom) }
+    ' "$CODEX_HOME/config.toml"
+  else
+    [[ "$(agent_mcp_table | awk -F'\t' -v a="$1" '$1 == a && $2 == "playwright" { print $6; exit }')" != plain ]]
+  fi
+}
+
 # JSON-escaped command arguments, separated by tabs; empty arguments survive.
 agent_mcp_command() {
   agent_mcp_table | awk -F'\t' -v a="$1" -v n="$2" '
     $1 == a && $2 == n && $3 == "stdio" {
-      for (i = 6; i <= NF; i++) printf "%s%s", (i == 6 ? "" : "\t"), $i
+      for (i = 7; i <= NF; i++) printf "%s%s", (i == 7 ? "" : "\t"), $i
       printf "\n"; exit
     }'
 }

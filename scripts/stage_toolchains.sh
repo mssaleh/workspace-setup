@@ -3,12 +3,7 @@
 # the uv-managed Python applications.
 # First-party installers own native tools; macOS uses vendor taps where available.
 
-stage_toolchains() {
-  mkdir -p "$HOME/.local/bin"
-  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH:$HOME/.npm/packages/bin"
-  setup_path_prepend "$HOME/.local/share/workspace-setup/bin"
-
-  # --- rustup ---
+ensure_rust_stable() {
   if [[ "$OS_KIND" == macos ]]; then
     local native_path
     for native_path in "$HOME/.cargo/bin/rustup" "$HOME/.local/bin/uv" "$HOME/.local/bin/uvx"; do
@@ -35,10 +30,15 @@ stage_toolchains() {
     # ~/.bashrc look like edited user content, and convergence then preserves
     # the distro skeleton instead of installing the real shell configuration.
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-      | sh -s -- -y --no-modify-path --default-toolchain stable
-    # shellcheck disable=SC1091
-    source "$HOME/.cargo/env"
+      | sh -s -- -y --no-modify-path --default-toolchain stable || return 1
   fi
+}
+
+stage_toolchains() {
+  mkdir -p "$HOME/.local/bin"
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH:$HOME/.npm/packages/bin"
+  setup_path_prepend "$HOME/.local/share/workspace-setup/bin"
+  ensure_rust_stable || return 1
 
   # Ensure ~/.cargo/env is sourced by all shells — the dotfiles already do this,
   # but if rustup was just installed, source it for the rest of this script.
@@ -284,6 +284,32 @@ install_coding_agents() {
   "$HOME/.local/bin/agy" --version </dev/null || return 1
 }
 
+install_godaddy_cli() (
+  local tmp tag='' repo status=0 candidate
+  local version_args=()
+  upstream_artifact_needed gddy "$HOME/.local/bin/gddy" "$HOME/.local/bin/gddy" --version || return 0
+  if linux_x86_64_v3_unavailable; then
+    repo=$(upstream_project_repo gddy) || return 1
+    tag=$(upstream_latest_tag "$repo") || return 1
+    version_args=(--version "$tag")
+  fi
+  tmp=$(mktemp -d) || return 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  curl -fsSL "$GODADDY_INSTALL_URL" -o "$tmp/install.sh" || return 1
+  PATH="$tmp/bin:$PATH" bash "$tmp/install.sh" --prefix "$tmp/bin" \
+    ${version_args[@]+"${version_args[@]}"} </dev/null || return 1
+  candidate="$tmp/bin/gddy"
+  [[ -x "$candidate" ]] || return 1
+  upstream_version_probe "$candidate" || status=$?
+  if [[ -n "$tag" ]] && upstream_compatibility_failure "$status"; then
+    build_x86_64_baseline gddy "$repo" "$tag" "$tmp" || return 1
+    candidate="$tmp/gddy"
+  elif ((status != 0)); then
+    return "$status"
+  fi
+  upstream_place_artifact gddy "$candidate" "$HOME/.local/bin/gddy"
+)
+
 install_cloud_clis() {
   local arch tool tmp status=0 aws_bin
   case "$(uname -m)" in
@@ -296,17 +322,7 @@ install_cloud_clis() {
       install_upstream_archive_tool "$tool" "${tool}_{version}_linux_${arch}.tar.gz" "$tool" || return 1
     done
   fi
-  if upstream_artifact_needed gddy "$HOME/.local/bin/gddy" "$HOME/.local/bin/gddy" --version; then
-    tmp=$(mktemp -d) || return 1
-    if ! curl -fsSL "$GODADDY_INSTALL_URL" -o "$tmp/install.sh" \
-        || ! PATH="$tmp/bin:$PATH" bash "$tmp/install.sh" --prefix "$tmp/bin" </dev/null \
-        || ! "$tmp/bin/gddy" --version \
-        || ! upstream_place_artifact gddy "$tmp/bin/gddy" "$HOME/.local/bin/gddy"; then
-      status=1
-    fi
-    rm -rf "$tmp"
-    ((status == 0)) || return 1
-  fi
+  install_godaddy_cli || return 1
   "$HOME/.local/bin/gddy" --version || return 1
 
   if [[ "$OS_KIND" == macos ]]; then

@@ -58,6 +58,16 @@ printf '#!/bin/sh\nprintf "yq (https://github.com/mikefarah/yq/) version v1.0.0\
 install_or_upgrade_verified_binary yq "file://$scratch/release" "$digest" "$scratch/user-tool"
 cmp "$scratch/release" "$scratch/user-tool"
 
+apex_release="$scratch/apex-1.1.55-linux-x86_64"
+mkdir "$apex_release"
+printf 'Apex\n1.1.55\n' > "$apex_release/apex"
+tar -czf "$scratch/published-apex.tar.gz" -C "$scratch" "${apex_release##*/}"
+upstream_fetch_verified_asset() {
+  [[ "$1" == ApexMarkdown/apex && "$2" == v1.1.55 && "$3" == "apex-1.1.55-linux-x86_64.tar.gz" ]] || return 1
+  cp "$scratch/published-apex.tar.gz" "$4"
+}
+apex_matches_older_release "$apex_release/apex" ApexMarkdown/apex 1.1.57 "$scratch"
+
 # A failed requested archive upgrade must propagate beyond its cleanup.
 HOME="$scratch/home"
 mkdir -p "$HOME/.local/bin"

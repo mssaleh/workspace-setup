@@ -16,6 +16,7 @@
 #   bash setup.sh agents --prune-duplicate-mcp remove duplicate names for declared endpoints
 #
 # Environment:
+#   HOST_PROFILE    headless adds headless Playwright arguments on Ubuntu
 #   AGENT_PROFILES  extra manifest profiles, comma-separated, beside those listed in
 #                   ~/.config/workspace-setup/agents/profiles
 #   AGENTS_HOME   shared skill store root      (default ~/.agents)
@@ -86,6 +87,8 @@ while (($#)); do
   shift
 done
 detect_os
+MCP_HEADLESS=0
+if ubuntu_headless_browser; then MCP_HEADLESS=1; fi
 # A shell that has not loaded the installed profile can still use its tools.
 tool_paths=("$HOME/.local/bin")
 [[ "$OS_KIND" != macos ]] || tool_paths+=("$(default_brew_prefix)/bin")

@@ -13,6 +13,10 @@ SUPPORTED_UBUNTU_VERSION=26.04
 SUPPORTED_UBUNTU_CODENAME=resolute
 SUPPORTED_MACOS_MAJOR=27
 
+ubuntu_headless_browser() {
+  [[ "${OS_KIND:-}" == linux && "${HOST_PROFILE:-}" == headless && -z "${SKIP_CHROME:-}" ]]
+}
+
 detect_os() {
   local release_file="${1:-/etc/os-release}" version='' ID='' VERSION_ID=''
   case "$(uname -s)" in

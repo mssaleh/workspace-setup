@@ -18,14 +18,26 @@ postflight_fail() {
   warn "$*"
 }
 
-# The CLI is required; a browser it can drive is reported, because a headless
-# host may have neither Chrome nor the libraries Chrome for Testing needs.
+# Ubuntu headless setup verifies an actual Chrome launch. Elsewhere, report
+# browser discovery without opening one.
 postflight_agent_browser() {
-  local tool status
+  local tool status report
   if [[ "${OS_KIND:-}" == macos ]]; then tool="$BREW_PREFIX/bin/agent-browser"
   else tool="$HOME/.npm/packages/bin/agent-browser"; fi
   if ! "$tool" --version </dev/null >/dev/null 2>&1; then
     postflight_fail "agent-browser does not run from $tool"
+    return 0
+  fi
+  if ubuntu_headless_browser; then
+    # agent-browser 0.45 reports a completed launch under launch.elapsed.
+    report=$("$tool" doctor --offline --json </dev/null) || true
+    if jq -e 'any(.checks[]?; .id == "launch.elapsed" and .status == "pass")' <<< "$report" >/dev/null; then
+      postflight_pass "agent-browser launched headless Chrome"
+    else
+      postflight_pass "agent-browser runs"
+      warn "agent-browser could not launch headless Chrome"
+      jq -r '.checks[]? | select((.id | startswith("launch.")) and .status == "fail") | .message' <<< "$report"
+    fi
     return 0
   fi
   status=$("$tool" doctor --offline --quick --json </dev/null 2>/dev/null \

@@ -185,6 +185,10 @@ OPENCODE_INSTALL_URL=https://opencode.ai/v2/install
 GODADDY_INSTALL_URL=https://github.com/godaddy/cli/releases/latest/download/install.sh
 ANTIGRAVITY_INSTALL_URL=https://antigravity.google/cli/install.sh
 
+# Build dependencies used only if a publisher's x86-64 binary cannot run.
+CARGO_DEB_REPO=kornelski/cargo-deb
+APEX_YAML_BUILD_PACKAGE=libyaml-dev
+
 # Git Credential Manager ships no default store on Linux, so an unconfigured
 # install silently persists nothing. secretservice keeps the secret encrypted in
 # the login keyring; it needs a graphical session, which is acceptable here

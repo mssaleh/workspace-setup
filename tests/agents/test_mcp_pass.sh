@@ -388,4 +388,23 @@ assert_eq "with the declared arguments" \
 out=$(mcp_converge 2>&1)
 assert_eq "and then converges" "$(grep -c '^~' <<< "$out")" "0"
 
+printf 'playwright\tstdio\t@playwright/mcp@latest\tclaude-code,codex,opencode\n' > "$MANIFEST_DIR/mcp.tsv"
+sandbox_set_mcp codex playwright stdio '@playwright/mcp@latest'
+claude mcp add --scope user --transport stdio playwright -- npx -y @playwright/mcp@latest --isolated >/dev/null
+agent_mcp_invalidate
+MCP_HEADLESS=1 mcp_converge >/dev/null 2>&1
+agent_mcp_invalidate
+for agent in codex opencode; do
+  assert_eq "$agent uses sandboxed headless Playwright" \
+    "$(mcp_command_args "$(agent_mcp_command "$agent" playwright)")" '--headless --sandbox'
+done
+assert_eq "the existing Claude arguments are kept" \
+  "$(mcp_command_args "$(agent_mcp_command claude-code playwright)")" --isolated
+out=$(MCP_HEADLESS=0 mcp_converge 2>&1)
+assert_eq "a workstation sync preserves existing Playwright arguments" "$(grep -c '^~' <<< "$out")" "0"
+codex mcp add playwright -- npx -y @playwright/mcp@0.0.86 >/dev/null
+agent_mcp_invalidate
+out=$(MCP_HEADLESS=1 mcp_converge 2>&1)
+assert_eq "headless setup preserves an explicitly versioned invocation" "$(grep -c '^~' <<< "$out")" "0"
+
 test_summary

@@ -49,7 +49,7 @@ done
 printf 'stage_bootstrap() { umask > "$LINUX_PRESERVATION_CALLS.umask"; }\n' \
   > "$fixture/scripts/stage_bootstrap.sh"
 # shellcheck disable=SC2016
-printf 'stage_packages() { printf "%%s\\n" "${INSTALL_RECOMMENDS:-1}" > "$LINUX_PRESERVATION_CALLS.recommends"; }\n' \
+printf 'stage_packages() { printf "%%s\\n" "${INSTALL_RECOMMENDS:-1}" > "$LINUX_PRESERVATION_CALLS.recommends"; printf "%%s\\n" "${SKIP_CHROME:-}" > "$LINUX_PRESERVATION_CALLS.chrome"; }\n' \
   > "$fixture/scripts/stage_packages.sh"
 printf 'stage_command_providers() { :; }\n' >> "$fixture/scripts/stage_packages.sh"
 printf 'stage_reconcile_cli_providers() { :; }\n' >> "$fixture/scripts/stage_packages.sh"
@@ -133,6 +133,9 @@ run_linux_setup HOST_PROFILE=headless
   || fail_test "HOST_PROFILE=headless changed more than the desktop and SSH stages: $(tr '\n' ' ' < "$calls")"
 [[ "$(cat "$calls.recommends")" == 0 ]] \
   || fail_test 'HOST_PROFILE=headless installs apt recommendations' 
+[[ -z "$(cat "$calls.chrome")" ]] || fail_test 'headless setup skips packaged Chrome by default'
+run_linux_setup HOST_PROFILE=headless SKIP_CHROME=1
+[[ "$(cat "$calls.chrome")" == 1 ]] || fail_test 'headless setup overrides the Chrome opt-out'
 if run_linux_setup HOST_PROFILE=server 2>/dev/null; then
   fail_test 'an unknown HOST_PROFILE was accepted on Linux'
 fi

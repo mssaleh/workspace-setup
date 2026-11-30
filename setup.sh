@@ -23,8 +23,8 @@
 #                below are macOS-only; Linux keeps this existing umbrella.
 #   HOST_PROFILE — workstation (default) or headless. A headless profile sets
 #                the platform's graphical SKIP_* controls; on Linux those are
-#                fonts + kitty, Flatpak and the desktop applications, plus
-#                SKIP_SSH and INSTALL_RECOMMENDS=0.
+#                fonts + kitty, Flatpak and desktop apps, plus SKIP_SSH and
+#                INSTALL_RECOMMENDS=0. Chrome supplies headless browser tools.
 #   SETUP_SESSION_KIND — macOS-only local/ssh/noninteractive test override.
 #                SSH and CI evidence always wins; normally leave this unset.
 #   SKIP_NERD_FONT — macOS only: set to 1 to skip the Nerd Font only
@@ -322,14 +322,13 @@ apply_linux_host_profile() {
       SKIP_VSCODE=${SKIP_VSCODE:-1}
       SKIP_CLAUDE_DESKTOP=${SKIP_CLAUDE_DESKTOP:-1}
       SKIP_CODEX_APP=${SKIP_CODEX_APP:-1}
-      SKIP_CHROME=${SKIP_CHROME:-1}
       SKIP_GNOME_EXTENSIONS=${SKIP_GNOME_EXTENSIONS:-1}
       # A server is reached over SSH; it has no use for a key of its own, and
       # generating one would stop an unattended run at the passphrase prompt.
       SKIP_SSH=${SKIP_SSH:-1}
       INSTALL_RECOMMENDS=${INSTALL_RECOMMENDS:-0}
       export SKIP_FONT SKIP_FLATPAK SKIP_LIBREOFFICE SKIP_VSCODE \
-        SKIP_CLAUDE_DESKTOP SKIP_CODEX_APP SKIP_CHROME SKIP_GNOME_EXTENSIONS \
+        SKIP_CLAUDE_DESKTOP SKIP_CODEX_APP SKIP_GNOME_EXTENSIONS \
         SKIP_SSH INSTALL_RECOMMENDS
       ;;
     *) fail "HOST_PROFILE must be 'workstation' or 'headless' (got '$HOST_PROFILE')" ;;

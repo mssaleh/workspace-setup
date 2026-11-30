@@ -410,6 +410,26 @@ EOF
   codex mcp get docs --json > "$results/commented-boolean.after.json"
   grep -q '"enabled": true' "$results/commented-boolean.after.json"
 
+  printf 'playwright\tstdio\t@playwright/mcp@latest\tclaude-code,codex,opencode\n' >> "$MANIFEST_DIR/mcp.tsv"
+  codex mcp add playwright -- npx -y @playwright/mcp@latest
+  claude mcp add --scope user --transport stdio playwright -- npx -y @playwright/mcp@latest --isolated
+  jq -c .mcpServers.playwright "$CLAUDE_CONFIG_DIR/.claude.json" > "$fixture/playwright-claude.before.json"
+  HOST_PROFILE=headless sync_agents --only mcp
+  jq -c .mcpServers.playwright "$CLAUDE_CONFIG_DIR/.claude.json" > "$fixture/playwright-claude.after.json"
+  cmp "$fixture/playwright-claude.before.json" "$fixture/playwright-claude.after.json"
+  codex mcp get playwright --json > "$results/headless-playwright.json"
+  grep -qF '"--headless"' "$results/headless-playwright.json"
+  grep -qF '"--sandbox"' "$results/headless-playwright.json"
+  sync_agents --only mcp
+  codex mcp get playwright --json > "$results/headless-playwright.after.json"
+  cmp "$results/headless-playwright.json" "$results/headless-playwright.after.json"
+
+  codex mcp add playwright --env PLAYWRIGHT_MCP_HEADLESS=1 -- npx -y @playwright/mcp@latest
+  codex mcp get playwright --json > "$fixture/playwright-env.before.json"
+  HOST_PROFILE=headless sync_agents --only mcp
+  codex mcp get playwright --json > "$fixture/playwright-env.after.json"
+  cmp "$fixture/playwright-env.before.json" "$fixture/playwright-env.after.json"
+
   printf 'argv-fixture\tstdio\t%s\tclaude-code,codex,opencode\n' "$stdio_package" >> "$MANIFEST_DIR/mcp.tsv"
   claude mcp add --scope user --transport stdio argv-fixture -- npx -y "$stdio_package" \
     --label 'two words "quoted"' '' $'line\nbreak' 'C:\fixture'

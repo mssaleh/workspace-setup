@@ -1055,5 +1055,12 @@ stage_dotfiles() {
   chmod 0700 "$HOME/.ssh/controlmasters"
   install_repo_config "$repo" dotfiles/ssh/config "$HOME/.ssh/config" 0600 merge_ssh_config
 
+  if ubuntu_headless_browser; then
+    install_repo_config "$repo" dotfiles/config/cd4a/config.json \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/cd4a/config.json" 0644 merge_settings_json
+    install_repo_config "$repo" dotfiles/agent-browser/config.json \
+      "$HOME/.agent-browser/config.json" 0644 merge_settings_json
+  fi
+
   ok "configuration: installed=$CONFIG_INSTALLED_COUNT migrated=$CONFIG_MIGRATED_COUNT upgraded=$CONFIG_UPGRADED_COUNT merged=$CONFIG_MERGED_COUNT kept=$CONFIG_KEPT_COUNT unchanged=$CONFIG_UNCHANGED_COUNT conflicts=$CONFIG_CONFLICT_COUNT"
 }

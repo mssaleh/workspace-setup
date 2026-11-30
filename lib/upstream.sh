@@ -266,6 +266,70 @@ upstream_place_artifact() {
   fi
 }
 
+# glibc reports CPU and OS support together, including usable AVX state.
+linux_x86_64_v3_unavailable() {
+  local help
+  [[ "${OS_KIND:-}" == linux && "$(uname -m)" == x86_64 ]] || return 1
+  help=$(LC_ALL=C /lib64/ld-linux-x86-64.so.2 --help) || return 1
+  [[ "$help" == *'x86-64-v3'* && "$help" != *'x86-64-v3 (supported,'* ]]
+}
+
+upstream_compatibility_failure() {
+  # SIGILL or an ELF loader rejection on a CPU below x86-64-v3.
+  [[ "$1" == 132 || "$1" == 127 ]] && linux_x86_64_v3_unavailable
+}
+
+upstream_version_probe() (
+  ulimit -c 0
+  "$1" --version </dev/null
+)
+
+# Build the same release tag. RTK and GoDaddy use their locked Rust workspace;
+# Apex's CMake build uses its recorded cmark-gfm submodule and system libyaml.
+build_x86_64_baseline() (
+  local label="$1" repo="$2" tag="$3" work="$4" source="$4/source" built
+  info "$label $tag: building for baseline x86-64"
+  git clone --quiet --depth 1 --branch "$tag" "https://github.com/$repo.git" "$source" </dev/null || return 1
+  case "$label" in
+    apex)
+      apt_install_candidate "$APEX_YAML_BUILD_PACKAGE" || return 1
+      git -C "$source" submodule update --init --recursive --depth 1 </dev/null || return 1
+      cmake -S "$source" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS=-march=x86-64 || return 1
+      cmake --build "$work/build" --target apex_cli || return 1
+      built="$work/build/apex"
+      ;;
+    rtk|gddy)
+      if [[ "$label" == gddy ]]; then cd "$source/rust" || return 1
+      else cd "$source" || return 1; fi
+      export RUSTFLAGS='-C target-cpu=x86-64' CFLAGS='-march=x86-64'
+      # RTK's glibc target omits the musl allocator implicated in rtk-ai/rtk#5043.
+      "$HOME/.cargo/bin/rustup" run stable cargo build --release --locked \
+        --target x86_64-unknown-linux-gnu --target-dir "$work/build" --bin "$label" </dev/null || return 1
+      built="$work/build/x86_64-unknown-linux-gnu/release/$label"
+      ;;
+    *) return 1 ;;
+  esac
+  [[ "$(upstream_installed_version "$built" --version)" == "${tag#v}" ]] || return 1
+  install -m 0755 "$built" "$work/$label"
+)
+
+build_rtk_baseline_deb() (
+  local repo="$1" tag="$2" work="$3" package_version="$4" packager_tag asset
+  ensure_rust_stable || return 1
+  build_x86_64_baseline rtk "$repo" "$tag" "$work" || return 1
+  packager_tag=$(upstream_latest_tag "$CARGO_DEB_REPO") || return 1
+  asset="cargo-deb_${packager_tag#v}-1_amd64.deb"
+  upstream_fetch_verified_asset "$CARGO_DEB_REPO" "$packager_tag" "$asset" "$work/cargo-deb.deb" || return 1
+  dpkg-deb --extract "$work/cargo-deb.deb" "$work/packager" || return 1
+  cd "$work/source" || return 1
+  export PATH="$work/packager/usr/bin:$PATH"
+  # RTK's release workflow packages the built binary via its Cargo metadata.
+  CARGO_TARGET_DIR="$work/build" "$HOME/.cargo/bin/rustup" run stable cargo deb --no-build \
+    --target x86_64-unknown-linux-gnu --package rtk --deb-version "$package_version+baseline1" \
+    --output "$work/rtk-baseline.deb" </dev/null
+)
+
 # Replace a staged bundle on the same filesystem with GNU mv.
 upstream_place_bundle() {
   local src="$1" dst="$2" move=mv

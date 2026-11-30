@@ -55,7 +55,9 @@ but it never opens Terminal.app or another GUI. Use `HOST_PROFILE=headless` for
 a host that should not receive graphical applications. On Linux it skips the
 font and kitty stages, Flatpak, VS Code, LibreOffice, Claude Desktop, the Codex
 app, the GNOME extension manager and SSH key generation, and installs apt
-packages without their recommendations; each control still overrides it.
+packages without their recommendations. Google's Chrome package supplies the
+libraries and sandboxed browser used by headless browser tools. Set
+`SKIP_CHROME=1` to skip that package.
 
 ## What it does
 
@@ -72,7 +74,7 @@ packages without their recommendations; each control still overrides it.
 | **ssh** | Generates an ed25519 keypair if none exists, locks down `~/.ssh` permissions (700 dir, 600 files), and wires up the host-local SSH agent (macOS: Keychain; Linux: systemd user unit) without replacing an agent-forwarding socket supplied by `sshd`. Does **not** push to GitHub — run `gh auth login` manually. |
 | **remote readiness** | macOS only, read-only: reports effective Remote Login state and ACL, authorized-key count/mode, FileVault, firewall/stealth mode, and remote-relevant power settings; it calls out Full Disk Access as a separate manual TCC decision. It changes none of them. |
 | **applications + terminals** | A macOS workstation gets missing VS Code, Maccy, LibreOffice, and Google Chrome applications from vendor downloads and preserves existing bundles for app-managed updates. Setup updates Kitty through its installed provider on both platforms. VS Code's bundled `code` and `code-tunnel` receive user-local links when free. ChatGPT and Claude Desktop are explicit opt-ins. The macOS Nerd Font uses a Homebrew cask. Linux workstation runs keep the Nerd Font current with its upstream stable release. Terminal selection stays with the user. |
-| **browser** | Gives agent-browser a browser: it drives an installed Google Chrome, and otherwise `agent-browser install` downloads Chrome for Testing. Its `--with-deps` option is not used because it runs its own apt transaction. A failed download is reported and does not stop setup. |
+| **browser** | Ubuntu headless setup selects packaged Chrome for agent-browser and reports its headless launch result. In other profiles, or when `SKIP_CHROME=1`, agent-browser uses an available Chrome or downloads Chrome for Testing. A failed fallback download is reported. |
 | **terminal profile** | macOS imports the scalar-only "Workspace" profile (a name Terminal.app does not ship; macOS 27 bundles its own "Clear Dark") only with `CONFIGURE_APPLE_TERMINAL=1` in a local interactive session, and selects it only with the additional `SET_APPLE_TERMINAL_DEFAULT=1`. Linux converges only previously untouched Ptyxis behavior keys. User choices are preserved. |
 | **updates** | Normal reruns update declared CLI providers within the selected runtime lines and refresh the managed Linux desktop packages from their configured apt repositories. On macOS, desktop bundles use vendor updates, Apple Container updates while stopped, and Homebrew cleanup stays manual. Linux `UPDATE_SYSTEM=1` runs the separate full system update path. |
 | **postflight** | Retains the existing Linux checks. macOS additionally verifies Node 26 and Python 3.14 in actual Bash/Zsh login shells, generated completion registration/security, Kitty's platform layer, Terminal's effective domain when requested, launchd/forwarded SSH-agent state, and Container's requested running/stopped state. |
@@ -145,7 +147,7 @@ platform package is unavailable.
 | macOS Ruff and cross-platform MarkItDown | uv tools |
 | npm, Cloudflare CLI, Ubuntu Bun, and Ubuntu agent-browser | npm registry packages |
 | Linux Google Chrome | Google's package, which registers Google's apt repository |
-| Ubuntu Yazi and RTK | apt installs Yazi from its stable repository and RTK from its published Debian package |
+| Ubuntu Yazi and RTK | apt installs Yazi from its stable repository and RTK from the published Debian package or a same-release baseline build |
 | Linux OpenCode and API CLIs | each project's upstream installer or release |
 | Configuration | ordinary files at their native paths |
 | Shared skills and their lock file | `npx skills`, from the skills manifests |
@@ -253,7 +255,7 @@ All optional:
 |---|---|---|
 | `GIT_NAME` | `Your Name` | Name for `~/.gitconfig` `[user].name` |
 | `GIT_EMAIL` | `you@example.com` | Email for `~/.gitconfig` `[user].email` |
-| `HOST_PROFILE` | `workstation` | `workstation` installs the requested desktop payload regardless of whether setup is run locally or over SSH; `headless` sets the platform's graphical skip controls (on Linux `SKIP_FONT`, `SKIP_FLATPAK`, `SKIP_LIBREOFFICE`, `SKIP_VSCODE`, `SKIP_CLAUDE_DESKTOP`, `SKIP_CODEX_APP`, `SKIP_CHROME`, `SKIP_GNOME_EXTENSIONS` and `SKIP_SSH`, plus `INSTALL_RECOMMENDS=0`). |
+| `HOST_PROFILE` | `workstation` | `workstation` installs the requested desktop payload regardless of whether setup is run locally or over SSH. `headless` applies the platform's graphical skip controls. On Linux it sets `SKIP_FONT`, `SKIP_FLATPAK`, `SKIP_LIBREOFFICE`, `SKIP_VSCODE`, `SKIP_CLAUDE_DESKTOP`, `SKIP_CODEX_APP`, `SKIP_GNOME_EXTENSIONS`, `SKIP_SSH` and `INSTALL_RECOMMENDS=0`. |
 | `SETUP_SESSION_KIND` | auto-detected | macOS only: test/orchestration override, exactly `local`, `ssh`, or `noninteractive`; SSH/CI evidence cannot be relabeled `local`, and normal runs should leave this unset |
 | `SKIP_FONT` | (unset) | Existing cross-platform umbrella: skip the graphical font/Kitty stages (and, on macOS, workstation applications and Terminal integration); SSH terminfo remains installed |
 | `SKIP_NERD_FONT` | (unset) | macOS only: skip only the Nerd Font |
@@ -272,7 +274,7 @@ All optional:
 | `SKIP_VSCODE` | (unset) | Skip Visual Studio Code (both platforms); on macOS this also skips the `code`/`code-tunnel` user-local links |
 | `SKIP_CLAUDE_DESKTOP` | (unset) | Set to `1` to skip the Claude Desktop app — it is a GUI application, so set this on a headless host (Linux only) |
 | `SKIP_CODEX_APP` | (unset) | Set to `1` to skip the Codex app — it is a GUI application, so set this on a headless host (Linux only) |
-| `SKIP_CHROME` | (unset) | Set to `1` to skip Google Chrome, which the browser MCP servers and agent-browser drive (both platforms); agent-browser then downloads Chrome for Testing |
+| `SKIP_CHROME` | (unset) | Set to `1` to skip the Google Chrome package on Linux or the app on macOS. Agent-browser can download Chrome for Testing when it finds no browser. On Ubuntu that download needs its own runtime libraries and a usable Chrome sandbox. |
 | `SKIP_COMPLETIONS` | (unset) | macOS only: skip Homebrew external-command linking and generated upstream CLI completions |
 | `SKIP_REMOTE_AUDIT` | (unset) | macOS only: skip the read-only Remote Login/FileVault/firewall/power report |
 | `SKIP_HEADLESS_CREDENTIALS` | (unset) | Set to `1` to skip the check that credentials are reachable without a GUI session, on a Mac only ever used at its own keyboard (macOS only) |
@@ -1022,8 +1024,14 @@ with `codex mcp login <name>`. The [Temporal documentation server](https://docs.
 requires a one-time OAuth sign-in before it can answer queries. A declared Claude
 plugin that the user disabled is reported and left disabled.
 
-The browser servers start Chrome when a tool is first used. A headless host
-without Chrome keeps the entries and reports the missing browser at that point.
+The browser servers start Chrome when a tool is first used. Ubuntu headless
+setup adds `headless` to Chrome DevTools' [user configuration](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)
+and gives each new or stock Playwright entry the `--headless --sandbox`
+defaults. Existing custom Playwright arguments and server settings are kept.
+Use `HOST_PROFILE=headless bash setup.sh agents` to request those Playwright
+arguments on an agent-only run. An invocation with the default profile accepts
+existing Playwright arguments. With `SKIP_CHROME=1`, the browser entries use the
+standard manifest settings and require a separately configured browser.
 
 Inspection uses native Codex JSON output, Claude plugin and marketplace JSON
 listings, Copilot's effective enabled state, OpenCode's effective config, and
@@ -1196,7 +1204,7 @@ The script detects the OS and adapts:
 | Azure CLI (`az`) | Microsoft's documented [Homebrew cask](https://learn.microsoft.com/cli/azure/install-azure-cli-macos), `azure-cli`; an installed formula is replaced after fetching the cask | Microsoft's apt archive when it publishes the host's suite, with uv as the fallback |
 | Cloudflare CLI (`cf`, `cloudflare`) | npm package [`cf`](https://developers.cloudflare.com/cf/get-started/) in `~/.npm/packages`; updated on reruns | same; uses the project's Node 26 runtime |
 | Bun (`bun`) | [Bun's Homebrew formula](https://bun.com/docs/installation) | Official npm package |
-| RTK (`rtk`) | [RTK's Homebrew formula](https://www.rtk-ai.app/docs/getting-started/installation/) | Verified publisher Debian package installed by apt |
+| RTK (`rtk`) | [RTK's Homebrew formula](https://www.rtk-ai.app/docs/getting-started/installation/) | apt installs the verified publisher package or a same-release baseline build |
 | Yazi (`yazi`, `ya`) | Homebrew | [Yazi's stable apt repository](https://yazi-rs.github.io/docs/installation/#debian-and-ubuntu) |
 | GoDaddy CLI (`gddy`) | [Official installer](https://developer.godaddy.com/en/docs/api-users/cli/set-up), with checksum verification and execution checked before placement in `~/.local/bin` | same; compares installed and published releases on each run |
 | Git credential helper | Git's Keychain helper; `gh auth setup-git` for GitHub | Verified [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager/releases/latest) archives on x86-64 and arm64, with user-local launchers, registered by its own `configure`; `gh auth setup-git` for GitHub |
@@ -1289,7 +1297,7 @@ preserved. Failed release discovery retains the existing sources and reports
 that the latest release could not be confirmed.
 
 **Linux publisher-installed tools** — `ruff`, `himalaya`, `yq`,
-`cosign`, `openai`, `ant`, `gddy`, standalone `uv`, and `delta`, `eza` and `lazygit` where apt lacks them —
+`cosign`, `apex`, `openai`, `ant`, `gddy`, standalone `uv`, and `delta`, `eza` and `lazygit` where apt lacks them —
 have no package manager carrying them forward, so each run compares what is
 installed against what the project publishes and upgrades when the published version is newer. GoDaddy uses the same comparison on macOS.
 GitHub release archives use the publisher's SHA-256 sidecar when available,
@@ -1304,6 +1312,13 @@ mean it is left alone and reported.
 RTK has a published Debian package. On Ubuntu, setup checks the current RTK
 release on reruns and installs updates through apt. Yazi updates through its
 signed apt repository with the other Ubuntu packages.
+
+On Ubuntu x86-64 below the v3 CPU level, a verified RTK, GoDaddy CLI, or Apex
+release that fails its version probe with an illegal instruction or an ELF
+loader error is built from the same release tag for baseline x86-64. RTK's
+compatible build uses the upstream Debian package metadata. Setup can replace
+an incompatible older Apex binary after matching it to its published release.
+The current executable stays in place until its replacement runs.
 
 Rust uses `rustup update stable` on reruns, preserving other toolchains and
 the selected default. Setup uses `uv tool install --upgrade` with the declared

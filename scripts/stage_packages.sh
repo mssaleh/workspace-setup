@@ -365,14 +365,32 @@ install_verified_binary() {
 }
 
 # install_upstream_archive_tool <command> <asset> <member>
+apex_matches_older_release() {
+  local binary="$1" repo="$2" latest="$3" work="$4" version asset member
+  # Apex embeds its version as a standalone string in the Linux executable.
+  # Use it to locate the archive, then compare the actual executable bytes.
+  version=$(LC_ALL=C strings -a "$binary" | awk '/^[0-9]+\.[0-9]+\.[0-9]+$/' | sort -u) || return 1
+  [[ "$(upstream_artifact_state apex "$version" "$latest")" == stale ]] || return 1
+  member="apex-$version-linux-x86_64/apex"
+  asset="apex-$version-linux-x86_64.tar.gz"
+  upstream_fetch_verified_asset "$repo" "v$version" "$asset" "$work/$asset" || return 1
+  tar -xOzf "$work/$asset" "$member" | cmp -s "$binary" -
+}
+
 # Installs or upgrades ~/.local/bin/<command> from a .tar.gz or .zip asset of
 # the command's declared project, verified against GitHub's recorded digest.
 # {version} in <asset> and <member> stands for the release without a leading v.
-install_upstream_archive_tool() {
+install_upstream_archive_tool() (
   local label="$1" asset_pattern="$2" member_pattern="$3" dst="$HOME/.local/bin/$1"
-  local repo tag version asset member tmp probe=--version status=0
+  local repo tag version asset member tmp candidate probe=--version status=0 apex_compat=0 repair=0
   [[ "$label" == zmx ]] && probe=version
-  upstream_artifact_needed "$label" "$dst" "$dst" "$probe" || return 0
+  if [[ "$label" == apex ]] && linux_x86_64_v3_unavailable; then apex_compat=1; fi
+  if ! upstream_artifact_needed "$label" "$dst" "$dst" "$probe"; then
+    [[ "$apex_compat" == 1 && -f "$dst" && -x "$dst" && ! -L "$dst" ]] || return 0
+    upstream_version_probe "$dst" >/dev/null 2>&1 || status=$?
+    upstream_compatibility_failure "$status" || return 0
+    repair=1
+  fi
   if [[ "$label" == zmx && -x "$dst" && -n "$("$dst" list --short 2>/dev/null)" ]]; then
     warn "zmx has active sessions; keeping its current binary until they end"
     return 0
@@ -383,24 +401,43 @@ install_upstream_archive_tool() {
   asset=${asset_pattern//\{version\}/$version}
   member=${member_pattern//\{version\}/$version}
   tmp=$(mktemp -d) || return 1
-  if upstream_fetch_verified_asset "$repo" "$tag" "$asset" "$tmp/$asset" \
-      && case "$asset" in
-           *.zip) unzip -o "$tmp/$asset" -d "$tmp" >/dev/null 2>&1 ;;
-           *)     tar -xzf "$tmp/$asset" -C "$tmp" 2>/dev/null ;;
-         esac \
-      && upstream_place_artifact "$label" "$tmp/$member" "$dst"; then
-    ok "$label $version → ~/.local/bin/$label"
-  else
-    warn "$label download or installation failed (skipped)"
-    status=1
+  trap 'rm -rf -- "$tmp"' EXIT
+  upstream_fetch_verified_asset "$repo" "$tag" "$asset" "$tmp/$asset" || return 1
+  case "$asset" in
+    *.zip) unzip -o "$tmp/$asset" -d "$tmp" >/dev/null || return 1 ;;
+    *)     tar -xzf "$tmp/$asset" -C "$tmp" || return 1 ;;
+  esac
+  candidate="$tmp/$member"
+  if ((repair)) && ! cmp -s "$candidate" "$dst" \
+      && ! apex_matches_older_release "$dst" "$repo" "$version" "$tmp"; then
+    warn "preserving $dst: it does not match a verified $label release at or below $version"
+    return 1
   fi
-  rm -rf "$tmp"
-  return "$status"
-}
+  if ((apex_compat)); then
+    status=0
+    upstream_version_probe "$candidate" >/dev/null || status=$?
+    if upstream_compatibility_failure "$status"; then
+      build_x86_64_baseline apex "$repo" "$tag" "$tmp" || return 1
+      candidate="$tmp/apex"
+    elif ((status != 0)); then
+      return "$status"
+    fi
+  fi
+  if ((repair)); then
+    install_executable_replacing "$candidate" "$dst" "$label" || return 1
+  else
+    upstream_place_artifact "$label" "$candidate" "$dst" || return 1
+  fi
+  ok "$label $version → ~/.local/bin/$label"
+)
 
 install_rtk_deb() (
-  local arch="$1" repo tag tmp asset="rtk_$1.deb"
-  if ! apt_package_installed rtk || upstream_artifact_needed rtk /usr/bin/rtk /usr/bin/rtk --version; then
+  local arch="$1" repo tag tmp deb version installed status=0 repair=0 asset="rtk_$1.deb"
+  if apt_package_installed rtk && linux_x86_64_v3_unavailable; then
+    upstream_version_probe /usr/bin/rtk >/dev/null 2>&1 || status=$?
+    if upstream_compatibility_failure "$status"; then repair=1; fi
+  fi
+  if ((repair)) || ! apt_package_installed rtk || upstream_artifact_needed rtk /usr/bin/rtk /usr/bin/rtk --version; then
     repo=$(upstream_project_repo rtk) || return 1
     tag=$(upstream_latest_tag "$repo") || return 1
     tmp=$(mktemp -d) || return 1
@@ -408,8 +445,29 @@ install_rtk_deb() (
     upstream_fetch_verified_asset "$repo" "$tag" "$asset" "$tmp/$asset" || return 1
     [[ "$(dpkg-deb -f "$tmp/$asset" Package)" == rtk \
         && "$(dpkg-deb -f "$tmp/$asset" Architecture)" == "$arch" ]] || return 1
-    apt_report_removals install '' "$tmp/$asset" || return 1
-    apt_install_packages "$tmp/$asset" || return 1
+    deb="$tmp/$asset"
+    if linux_x86_64_v3_unavailable; then
+      dpkg-deb --extract "$deb" "$tmp/release" || return 1
+      status=0
+      upstream_version_probe "$tmp/release/usr/bin/rtk" >/dev/null || status=$?
+      if upstream_compatibility_failure "$status"; then
+        version=$(dpkg-deb -f "$deb" Version) || return 1
+        build_rtk_baseline_deb "$repo" "$tag" "$tmp" "$version" || return 1
+        deb="$tmp/rtk-baseline.deb"
+      elif ((status != 0)); then
+        return "$status"
+      fi
+      if apt_package_installed rtk; then
+        installed=$(dpkg-query -W -f='${Version}' rtk) || return 1
+        version=$(dpkg-deb -f "$deb" Version) || return 1
+        if dpkg --compare-versions "$version" lt "$installed"; then
+          warn "preserving newer RTK package $installed; the publisher offers $version"
+          return 1
+        fi
+      fi
+    fi
+    apt_report_removals install '' "$deb" || return 1
+    apt_install_packages "$deb" || return 1
   fi
   apt_package_installed rtk || return 1
   /usr/bin/rtk --version </dev/null
