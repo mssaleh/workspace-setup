@@ -76,6 +76,7 @@ make_executable "$HOME/.opencode/bin/opencode"
 ln -s "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"
 make_executable "$TEST_TMP/system/kubectl"
 make_executable "$TEST_TMP/system/helm"
+make_executable "$TEST_TMP/system/terraform"
 # Node is verified by the version it reports, so the stub has to answer `-v`
 # with the declared major rather than merely exist.
 printf '%s\n' '#!/bin/sh' "printf 'v%s.0.0\\n' \"${NODE_MAJOR}\"" > "$TEST_TMP/system/node"
@@ -92,7 +93,7 @@ chmod +x "$TEST_TMP/system/cmake" "$TEST_TMP/system/ninja"
 # The architecture branch must answer too: the Claude Desktop and Codex app
 # checks consult it, and a stub that only understands `-s` would silently skip
 # those checks instead of exercising them.
-installed_packages='kubectl helm libreoffice claude-desktop chatgpt google-chrome-stable'
+installed_packages='kubectl helm terraform libreoffice claude-desktop chatgpt google-chrome-stable'
 # The host's own Flatpaks would satisfy a GUI application these fixtures omit.
 # shellcheck disable=SC2329 # called by libreoffice_installed
 flatpak() { [[ "$1" != info ]] && command flatpak "$@"; }
@@ -128,7 +129,7 @@ dpkg-query() {
       (( versioned_lo )) || return 1
       printf 'libreoffice26.8\tinstall ok installed\n'
       ;;
-    kubectl|helm) printf '1.0\n' ;;
+    kubectl|helm|terraform) printf '1.0\n' ;;
     *)
       [[ "$*" == *nodejs* ]] || return 1
       printf '%s\n' "$nodejs_pkg_version"
@@ -145,6 +146,7 @@ apt-cache() {
     case "$2" in
       kubectl) printf 'kubectl | 1.0 | %s Packages\n' "$KUBERNETES_APT_URI" ;;
       helm) printf 'helm | 1.0 | %s Packages\n' "$HELM_APT_URI" ;;
+      terraform) printf 'terraform | 1.0 | %s resolute/main amd64 Packages\n' "$HASHICORP_APT_URI" ;;
       *) return 1 ;;
     esac
     return
@@ -182,13 +184,13 @@ for python_release in 3.15.0 3.14.11rc1; do
 done
 printf '#!/bin/sh\nprintf "Python %s.10\\n"\n' "$PYTHON_MINOR" > "$TEST_TMP/system/python3"
 
-installed_packages='kubectl helm claude-desktop chatgpt google-chrome-stable'
+installed_packages='kubectl helm terraform claude-desktop chatgpt google-chrome-stable'
 versioned_lo=1
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools >/dev/null
 [[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 19 ]]
-installed_packages='kubectl helm libreoffice claude-desktop chatgpt google-chrome-stable'
+installed_packages='kubectl helm terraform libreoffice claude-desktop chatgpt google-chrome-stable'
 versioned_lo=0
 
 # A user already in the docker group can verify the engine without sudo.
@@ -220,12 +222,12 @@ SKIP_LIBREOFFICE=1 SKIP_CLAUDE_DESKTOP=1 SKIP_CODEX_APP=1 SKIP_CHROME=1 postflig
 [[ "$POSTFLIGHT_PASSES" == 15 ]]
 
 # A missing GUI application on a host that expects it is a real failure.
-installed_packages='kubectl helm'
+installed_packages='kubectl helm terraform'
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools
 [[ "$POSTFLIGHT_FAILURES" == 4 ]]
-installed_packages='kubectl helm libreoffice claude-desktop chatgpt google-chrome-stable'
+installed_packages='kubectl helm terraform libreoffice claude-desktop chatgpt google-chrome-stable'
 
 # ── Node.js must be NodeSource's, and nothing else may be able to supply it ──
 # A distribution nodejs still installable at a non-negative priority is the

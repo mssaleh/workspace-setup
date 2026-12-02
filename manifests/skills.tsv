@@ -17,7 +17,7 @@
 # vercel-react-best-practices), so take them from `skills add <source> -l`.
 
 # Skills published by this repository. The macOS profile adds apple-container-amd64.
-mssaleh/workspace-setup/dotfiles/agents/skills	workspace-tools	select
+mssaleh/workspace-setup/dotfiles/agents/skills	workspace-tools,cloudflare-terraform	select
 
 # CLI and TUI skills for tools provisioned by setup.sh.
 cli/cli	gh	select
@@ -32,6 +32,7 @@ docker/skills	docker-build-strategies,docker-compose-patterns	select
 google/skills/skills/cloud/gcloud	gcloud	select
 aws/agent-toolkit-for-aws/skills/core-skills/signing-in-to-aws	signing-in-to-aws	select
 cloudflare/skills	cf-cli	select
+hashicorp/agent-skills	terraform-style-guide,terraform-search-import,terraform-test,refactor-module	select
 vercel-labs/agent-browser	agent-browser	select
 
 # Skill discovery, skill and MCP authoring, browser checks, and office documents

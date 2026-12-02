@@ -19,6 +19,7 @@ PYTHON_MINOR=3.14
 # https://developers.openai.com/api/docs/libraries/openai-cli
 # https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 # https://opencode.ai/v2/docs/
+# https://developer.hashicorp.com/terraform/install
 BREW_TAPS=(
   oven-sh/bun
   rtk-ai/tap
@@ -27,6 +28,7 @@ BREW_TAPS=(
   openai/tools
   anthropics/tap
   anomalyco/tap
+  hashicorp/tap
 )
 
 PACKAGES_BREW=(
@@ -39,7 +41,7 @@ PACKAGES_BREW=(
   cmake ninja
   "node@$NODE_MAJOR" "python@$PYTHON_MINOR"
   oven-sh/bun/bun rtk-ai/tap/rtk
-  helm kubernetes-cli cosign container-compose
+  helm kubernetes-cli cosign container-compose hashicorp/tap/terraform
   ffmpeg poppler nano
   himalaya ncdu smartmontools pkgconf
   anomalyco/tap/opencode-v2
@@ -154,7 +156,7 @@ APT_UPSTREAM_FALLBACKS=(git-delta:delta eza:eza lazygit:lazygit)
 APT_COMMAND_ALIASES=(fd:fdfind bat:batcat 7zz:7z)
 
 # CLI packages installed outside the toolbox batch.
-APT_CLI_PACKAGES=(nodejs kubectl helm google-cloud-cli azure-cli rtk docker-ce-cli code)
+APT_CLI_PACKAGES=(nodejs kubectl helm terraform google-cloud-cli azure-cli rtk docker-ce-cli code)
 
 # Commands whose declared installers expose them in ~/.local/bin.
 LOCAL_CLI_COMMON=(uv uvx aws aws_completer claude codex copilot gddy agy markitdown)
@@ -254,7 +256,7 @@ PROVIDERS_LINUX_UPSTREAM=(zmx ruff himalaya yq cosign git-credential-manager ape
 # Capabilities the distribution either does not package or packages too far
 # behind to use, taken from the vendor's own signed archive instead.
 PROVIDERS_LINUX_OFFICIAL_REPO=(
-  kubectl helm docker-engine docker-compose-v2 claude-desktop nodejs
+  kubectl helm terraform docker-engine docker-compose-v2 claude-desktop nodejs
   cmake gh chatgpt google-chrome-stable code google-cloud-cli azure-cli yazi
 )
 
@@ -315,6 +317,16 @@ HELM_APT_URI=https://packages.buildkite.com/helm-linux/helm-debian/any/
 HELM_KEY_URL=https://packages.buildkite.com/helm-linux/helm-debian/gpgkey
 HELM_KEYRING=/usr/share/keyrings/helm.gpg
 HELM_KEY_FINGERPRINT=DDF78C3E6EBB2D2CC223C95C62BA89D07698DBC6
+
+# Terraform — HashiCorp's archive, one suite per Ubuntu codename. The keyring
+# path is the one HashiCorp documents, so a source added by hand converges.
+# HashiCorp rotated this key on 2026-09-10 (HCSEC-2026-33).
+# https://developer.hashicorp.com/terraform/install
+# https://discuss.hashicorp.com/t/hcsec-2026-33-hashicorp-linux-signing-gpg-key-update-ca026560/77734
+HASHICORP_APT_URI=https://apt.releases.hashicorp.com
+HASHICORP_KEY_URL=https://apt.releases.hashicorp.com/gpg
+HASHICORP_KEYRING=/usr/share/keyrings/hashicorp-archive-keyring.gpg
+HASHICORP_KEY_FINGERPRINT=D55C0D1AC78A8D8126CB631CFC9CA96ACA026560
 
 # Claude Desktop. Linux support is beta and publishes for amd64/arm64 only.
 CLAUDE_DESKTOP_APT_URI=https://downloads.claude.ai/claude-desktop/apt/stable

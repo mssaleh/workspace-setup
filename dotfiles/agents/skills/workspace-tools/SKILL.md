@@ -1,6 +1,6 @@
 ---
 name: workspace-tools
-description: Available CLI and TUI tools include agent-browser, bat, bun, cf, chafa, delta, eza, fd, fzf, gh, jq, lazygit, markitdown, ncdu, pandoc, rclone, rg, rsync, rtk, ruff, shellcheck, uv, yazi, yq, zmx, zoxide
+description: Available CLI and TUI tools include agent-browser, bat, bun, cf, chafa, delta, eza, fd, fzf, gh, jq, lazygit, markitdown, ncdu, pandoc, rclone, rg, rsync, rtk, ruff, shellcheck, terraform, uv, yazi, yq, zmx, zoxide
 ---
 
 - `agent-browser` – drive a browser and read the page · Example: `agent-browser open localhost:3000 && agent-browser snapshot -i`
@@ -24,6 +24,7 @@ description: Available CLI and TUI tools include agent-browser, bat, bun, cf, ch
 - `rtk` – compact verbose command output · Example: `rtk git status`
 - `ruff` – lint Python · Example: `ruff check .`
 - `shellcheck` – lint shell scripts · Example: `shellcheck setup.sh`
+- `terraform` – preview infrastructure changes without prompting for unset variables · Example: `terraform plan -input=false`
 - `uv` – run in a project's Python environment · Example: `uv run pytest`
 - `yazi` – browse files in a TUI · Example: `yazi .`
 - `yq` – extract YAML fields · Example: `yq '.services | keys' compose.yaml`

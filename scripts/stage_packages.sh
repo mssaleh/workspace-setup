@@ -9,7 +9,8 @@
 #     Ubuntu's default repositories. Tools that aren't there
 #     are installed through their explicitly declared upstream providers into
 #     user-standard locations.
-#     kubectl + helm have OFFICIAL apt repos (pkgs.k8s.io + packages.buildkite.com)
+#     kubectl, helm and terraform have OFFICIAL apt repos (pkgs.k8s.io,
+#     packages.buildkite.com, apt.releases.hashicorp.com)
 #     and are installed via those, not GitHub binaries — see stage_docker.sh's
 #     pattern. They're handled in this stage for grouping, not in stage_docker.
 
@@ -746,6 +747,20 @@ register_third_party_apt_repos() {
     fi
   fi
 
+  # --- terraform — HashiCorp's archive (apt.releases.hashicorp.com). The
+  #     hashicorp.list HashiCorp's instructions write is migrated when it matches. ---
+  if [[ -n "$codename" ]] \
+     && [[ "$(vendor_command_state terraform terraform "$HASHICORP_APT_URI" /usr/bin/terraform)" != foreign ]] \
+     && apt_trust_repo_key Terraform "$HASHICORP_KEY_URL" \
+        "$HASHICORP_KEYRING" "$HASHICORP_KEY_FINGERPRINT"; then
+    source_changed=$(apt_write_repo_sources /etc/apt/sources.list.d/hashicorp.sources \
+      "$HASHICORP_APT_URI" "$codename" main "$arch" "$HASHICORP_KEYRING") || return 1
+    if [[ -n "$source_changed" ]]; then
+      info "added the HashiCorp apt repo (apt.releases.hashicorp.com)"
+      changed=1
+    fi
+  fi
+
   # --- Claude Desktop — Anthropic's archive (downloads.claude.ai). ---
   if [[ -z "${SKIP_CLAUDE_DESKTOP:-}" ]] \
      && [[ "$arch" == amd64 || "$arch" == arm64 ]]; then
@@ -1170,6 +1185,8 @@ stage_packages() {
     fi
     install_vendor_package helm helm "$HELM_APT_URI" \
       https://helm.sh/docs/intro/install/
+    install_vendor_package terraform terraform "$HASHICORP_APT_URI" \
+      https://developer.hashicorp.com/terraform/install
     install_vendor_package google-cloud-cli gcloud "$GOOGLE_CLOUD_APT_URI" \
       https://docs.cloud.google.com/sdk/docs/install-sdk#deb
     if apt_repo_is_configured "$AZURE_CLI_APT_URI"; then

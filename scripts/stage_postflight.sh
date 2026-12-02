@@ -979,17 +979,18 @@ postflight_upstream_tools() {
     fi
 
     local repo_tool_missing=() repo_tool repo_uri
-    for repo_tool in kubectl helm; do
+    for repo_tool in kubectl helm terraform; do
       case "$repo_tool" in
         kubectl) repo_uri=$KUBERNETES_APT_URI ;;
         helm) repo_uri=$HELM_APT_URI ;;
+        terraform) repo_uri=$HASHICORP_APT_URI ;;
       esac
       if [[ "$(vendor_command_state "$repo_tool" "$repo_tool" "$repo_uri")" != managed ]]; then
         repo_tool_missing+=("$repo_tool")
       fi
     done
     if ((${#repo_tool_missing[@]} == 0)); then
-      postflight_pass "official kubectl and helm apt packages are usable"
+      postflight_pass "official kubectl, helm and terraform apt packages are usable"
     else
       postflight_fail "missing or unrecognized official-repository tools: ${repo_tool_missing[*]}"
     fi

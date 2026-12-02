@@ -65,7 +65,7 @@ libraries and sandboxed browser used by headless browser tools. Set
 |---|---|
 | **context** | On macOS, separately classifies the host as `workstation`/`headless` and the current run as `local`/`ssh`/`noninteractive`. Host role controls installation; session kind controls whether GUI activation is permitted. Neither the login shell nor the default terminal is changed. On Linux only the host role applies: `HOST_PROFILE=headless` drops the desktop stages, GUI applications and SSH key generation. |
 | **bootstrap** | On macOS, verifies that the selected Xcode Command Line Tools actually provide `xcrun clang` before touching Homebrew, then discovers Homebrew at its real prefix or installs it. It never launches the asynchronous CLT installer dialog. On Linux, ensures curl + git. |
-| **packages** | Installs the cross-platform CLI toolbox: `eza`, `fd`, `bat`, `ripgrep` (`rg`), `fzf`, `zoxide`, `yazi`, `bun`, `rtk`, `git`, `git-delta` (`delta`), `lazygit`, `gh`, `zmx`, `rsync`, `rclone`, `nmap`, `jq`, `yq`, `pandoc`, `7zz` (`7z`), `cmake`, `ninja`, `node`, `uv`, `ruff`, `helm`, `kubectl`, `cosign`, `ffmpeg`, `poppler` (`poppler-utils`), `nano`, `himalaya`, `ncdu`, `shellcheck`, `pre-commit`, … It installs `xterm-kitty` terminfo as a non-GUI SSH capability on every host. Where a Linux release's apt has no `git-delta`, `eza` or `lazygit`, their upstream releases install into `~/.local/bin`. On Linux it registers **every** vendor archive before installing anything (see below), then installs the toolbox, the **Claude Desktop** app (skip with `SKIP_CLAUDE_DESKTOP=1`), the **Codex app** (skip with `SKIP_CODEX_APP=1`) and **Google Chrome** (skip with `SKIP_CHROME=1`). |
+| **packages** | Installs the cross-platform CLI toolbox: `eza`, `fd`, `bat`, `ripgrep` (`rg`), `fzf`, `zoxide`, `yazi`, `bun`, `rtk`, `git`, `git-delta` (`delta`), `lazygit`, `gh`, `zmx`, `rsync`, `rclone`, `nmap`, `jq`, `yq`, `pandoc`, `7zz` (`7z`), `cmake`, `ninja`, `node`, `uv`, `ruff`, `helm`, `kubectl`, `terraform`, `cosign`, `ffmpeg`, `poppler` (`poppler-utils`), `nano`, `himalaya`, `ncdu`, `shellcheck`, `pre-commit`, … It installs `xterm-kitty` terminfo as a non-GUI SSH capability on every host. Where a Linux release's apt has no `git-delta`, `eza` or `lazygit`, their upstream releases install into `~/.local/bin`. On Linux it registers **every** vendor archive before installing anything (see below), then installs the toolbox, the **Claude Desktop** app (skip with `SKIP_CLAUDE_DESKTOP=1`), the **Codex app** (skip with `SKIP_CODEX_APP=1`) and **Google Chrome** (skip with `SKIP_CHROME=1`). |
 | **docker** | Linux only: installs the official **Docker Engine** + **Docker Compose v2** from download.docker.com. Docker's documented pre-clean of the distribution's `docker.io`, `containerd` and `runc` names every package apt would take with them before it runs, since those runtimes carry reverse dependencies of their own. A complete, responsive official installation is a no-op on rerun. |
 | **toolchains** | Updates Rust stable through native rustup while preserving the selected default and other toolchains. Astral's installer owns uv. Coding and cloud CLIs use vendor-maintained Brew taps or practical vendor installers; Linux cloud CLIs also use official apt repositories. npm tracks the registry's stable release alongside Cloudflare CLI and Linux Bun. `markitdown[all]` and macOS Ruff use uv tools. |
 | **configuration** | Converges ordinary files under `$HOME`; repairs old links into temporary checkouts, atomically upgrades exact known historical versions, semantically merges supported JSON/TOML/Git/ssh formats and repairs a shell startup file that has lost the host-local environment loader, preserves ambiguous user-owned content, installs the coding-agent guardrails, lets Codex's sandbox write buildx state when Docker is installed, removes the bundled-skill copies earlier runs placed in agent homes when they are unedited, and provisions the host-local environment directory `~/.config/shell/env.d/` that the supported shells source. |
@@ -1153,20 +1153,28 @@ commands with `sh -c`.
 
 ## Bundled agent skills
 
-This repository publishes two skills in `dotfiles/agents/skills/`. The core
-skills manifest installs `workspace-tools` from this repository through the
-skills CLI, and the `macos` profile installs `apple-container-amd64`, so both
-live in the shared store and reach every agent like any other skill. Host
-setup removes the copies earlier versions placed in each agent's directory when
-every file is a shipped version, and reports edited copies.
+This repository publishes three skills in `dotfiles/agents/skills/`. The core
+skills manifest installs `workspace-tools` and `cloudflare-terraform` from this
+repository through the skills CLI, and the `macos` profile installs
+`apple-container-amd64`, so all three live in the shared store and reach every
+agent like any other skill. Host setup removes the copies earlier versions
+placed in each agent's directory when every file is a shipped version, and
+reports edited copies.
 
 | Skill | When |
 |---|---|
 | `workspace-tools` | Both platforms |
+| `cloudflare-terraform` | Both platforms |
 | `apple-container-amd64` | macOS, unless `SKIP_CONTAINER=1` |
 
 `workspace-tools` highlights tools for search, diffs, documents, browsers, and
 terminal workflows with one example per command.
+`cloudflare-terraform` covers account API tokens minted with `cf`, including the
+OAuth scopes token creation requires, token storage in `~/.config/shell/env.d/`,
+one Terraform provider per Cloudflare account, read-only verification, and
+importing existing DNS records. HashiCorp's `terraform-style-guide`,
+`terraform-search-import`, `terraform-test` and `refactor-module` skills come
+from the core manifest.
 `apple-container-amd64` describes Apple's `container` CLI, Rosetta-translated `linux/amd64`
 builds, native builder sizing, current build-context handling, and the optional
 third-party `container-compose` workflow.
@@ -1217,6 +1225,7 @@ The script detects the OS and adapts:
 | Antigravity CLI (`agy`) | [Google's installer](https://antigravity.google/cli/install.sh) to `~/.local/bin`; temporary home preserves profiles and aliases; `agy update` checks current releases on reruns; the `PATH` block a manual `agy install` appends is recognized as installer output | same |
 | Apex Markdown (`apex`) | Homebrew `ttscoff/thelab/apex` | [Official release](https://github.com/ApexMarkdown/apex) to `~/.local/bin`, checksum verified, with installed and published versions compared on each run |
 | Tools not in default apt repo (helm, kubectl, himalaya, ruff) | Homebrew formulae; Ruff uses [Astral's documented uv tool installation](https://docs.astral.sh/ruff/installation/) | official apt repo (helm, kubectl) / official installer (himalaya) / GitHub release → `~/.local/bin` (ruff). Each run compares installed and published versions and upgrades stale artifacts |
+| Terraform (`terraform`) | HashiCorp's [`hashicorp/tap/terraform`](https://developer.hashicorp.com/terraform/install) formula; Homebrew's core has no `terraform` formula | HashiCorp's apt archive (`apt.releases.hashicorp.com`), key checked against the fingerprint HashiCorp published when it rotated the key on 2026-09-10 ([HCSEC-2026-33](https://discuss.hashicorp.com/t/hcsec-2026-33-hashicorp-linux-signing-gpg-key-update-ca026560/77734)). A matching `hashicorp.list` from HashiCorp's instructions becomes `hashicorp.sources` |
 | `yq` and `cosign` | Homebrew `yq` (mikefarah) and `cosign` | Verified upstream releases in `~/.local/bin`. Ubuntu's `yq` is kislyuk's jq wrapper and upstream `cosign` supplies the selected current release. Setup selects the upstream executables and preserves any installed distribution copies |
 | Node.js | Homebrew `node@26`, exposed through user-local links. Setup migrates its Node 24 links and checks current patches on reruns. Postflight checks the resolved executable and declared major | NodeSource apt repo, major set by `NODE_MAJOR` in `lib/manifest.sh`; reruns install the current candidate. An apt preference excludes distribution runtime packages |
 | Python | Homebrew `python@3.14`; `python`, `python3`, and `python3.14` receive user-local links | Ubuntu `python3.14` and `python3.14-venv`; reruns install current distribution patches. uv can install other project interpreters on either platform |
@@ -1276,7 +1285,8 @@ their owners. To retain alternate installations, run
 **Ubuntu packages** come from vendor archives when the distribution lacks a
 suitable package. These archives include `ppa:git-core/ppa`,
 `cli.github.com`, `apt.kitware.com`, `pkgs.k8s.io`, `packages.buildkite.com`,
-`downloads.claude.ai`, `deb.nodesource.com`, `yazi-rs.github.io/builds`,
+`apt.releases.hashicorp.com`, `downloads.claude.ai`, `deb.nodesource.com`,
+`yazi-rs.github.io/builds`,
 `packages.cloud.google.com`,
 `packages.microsoft.com/repos/azure-cli`, `ppa:libreoffice/ppa`. On Linux
 every archive is registered before any package is installed, so a name resolves
@@ -1415,6 +1425,7 @@ workspace-setup/
 │   ├── agents/instructions.md     # starting instructions for users who have none
 │   ├── agents/skills/             # skills this repo publishes; manifests install them
 │   │   ├── apple-container-amd64/ # SKILL.md + scripts/optimize-builder.sh
+│   │   ├── cloudflare-terraform/  # Cloudflare tokens and DNS with Terraform
 │   │   └── workspace-tools/       # CLI and TUI quick reference
 │   └── config/                    # kitty/, bat/, yazi/, gh/, opencode/, container/
 │       ├── environment.d/         # Linux OpenSSH-agent environment
