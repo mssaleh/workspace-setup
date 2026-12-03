@@ -1012,9 +1012,10 @@ because Claude Code runs hook commands with `sh -c`.
 
 This repository publishes three skills in `dotfiles/agents/skills/`. The core skills manifest installs `workspace-tools`
 and `cloudflare-terraform` from this repository through the skills CLI, and the `macos` profile installs
-`apple-container-amd64`, so all three live in the shared store and reach every agent like any other skill. Host setup
-removes the copies earlier versions placed in each agent's directory when every file is a shipped version, and reports
-edited copies.
+`apple-container-amd64`, so all three live in the shared store and reach every agent like any other skill. The skills
+CLI fetches them from this repository's `main` branch on GitHub, not from a local checkout, so an edited skill reaches a
+host after it is pushed and `bash setup.sh agents --only skills --update` runs there. Host setup removes the copies
+earlier versions placed in each agent's directory when every file is a shipped version, and reports edited copies.
 
 | Skill | When |
 |---|---|
@@ -1023,12 +1024,13 @@ edited copies.
 | `apple-container-amd64` | macOS, unless `SKIP_CONTAINER=1` |
 
 `workspace-tools` highlights tools for search, diffs, documents, browsers, and terminal workflows with one example per
-command. `cloudflare-terraform` covers account API tokens minted with `cf`, including the OAuth scopes token creation
-requires, token storage in `~/.config/shell/env.d/`, one Terraform provider per Cloudflare account, read-only
-verification, and importing existing DNS records. HashiCorp's `terraform-style-guide`, `terraform-search-import`,
-`terraform-test` and `refactor-module` skills come from the core manifest. `apple-container-amd64` describes Apple's
-`container` CLI, Rosetta-translated `linux/amd64` builds, native builder sizing, current build-context handling, and the
-optional third-party `container-compose` workflow.
+command, and how to run `sudo` in a new kitty window when the agent's session has no terminal. `cloudflare-terraform`
+covers account API tokens minted with `cf`, including the OAuth scopes token creation requires, token storage in
+`~/.config/shell/env.d/`, one Terraform provider per Cloudflare account, read-only verification, and importing existing
+DNS records. HashiCorp's `terraform-style-guide`, `terraform-search-import`, `terraform-test` and `refactor-module`
+skills come from the core manifest. `apple-container-amd64` describes Apple's `container` CLI, Rosetta-translated
+`linux/amd64` builds, native builder sizing, current build-context handling, and the optional third-party
+`container-compose` workflow.
 
 The baseline preserves Apple's CPU and memory defaults. The bundled `scripts/optimize-builder.sh CPUS MEMORY` delegates
 explicit resource choices to Container's native builder reconciliation and preserves the configuration file. Changing
