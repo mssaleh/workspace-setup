@@ -9,8 +9,8 @@ description: >-
 
 # Terraform access to Cloudflare
 
-Verified with `cf` 1.0.0-rc.6, Terraform 1.17.2 and `cloudflare/cloudflare` 5.29.0. Check `--help` and the
-provider documentation for the installed versions.
+Verified with `cf` 1.0.0-rc.6, Terraform 1.17.2 and `cloudflare/cloudflare` 5.29.0. Check `--help` and the provider
+documentation for the installed versions.
 
 ## Choose the token
 
@@ -23,19 +23,19 @@ provider documentation for the installed versions.
 
 ## Mint tokens with `cf`
 
-The OAuth session that creates a token needs `account_api_tokens:create` plus the scope of every permission group
-the token grants. That scope is the group's dotted ID in `cf iam oauth-scopes list`: `Zone Read` is `zone.read`,
-`DNS Write` is `dns.write`. The older `zone:read` and `dns_records:edit` scopes do not count; creation fails with
-`[1001] The OAuth session does not include the scopes required for the requested permission groups`. Each sign-in
-needs the user's approval in a browser, so request every scope at once:
+The OAuth session that creates a token needs `account_api_tokens:create` plus the scope of every permission group the
+token grants. That scope is the group's dotted ID in `cf iam oauth-scopes list`: `Zone Read` is `zone.read`, `DNS Write`
+is `dns.write`. The older `zone:read` and `dns_records:edit` scopes do not count; creation fails with
+`[1001] The OAuth session does not include the scopes required for the requested permission groups`. Each sign-in needs
+the user's approval in a browser, so request every scope at once:
 
 ```bash
 cf auth login --force --scopes user:read account:read account_api_tokens:create zone.read dns.write
 cf auth whoami | jq '.accounts[] | {id, name}'
 ```
 
-`cf accounts` commands read the account from `CLOUDFLARE_ACCOUNT_ID`; they have no `--account-id` flag.
-In an OAuth session `is_selectable` is `false` for every group, so only the create call checks permissions.
+`cf accounts` commands read the account from `CLOUDFLARE_ACCOUNT_ID`; they have no `--account-id` flag. In an OAuth
+session `is_selectable` is `false` for every group, so only the create call checks permissions.
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=<ACCOUNT_ID>
@@ -44,8 +44,8 @@ cf accounts tokens permission-groups list \
   | jq '.[] | select(.name == "Zone Read" or .name == "DNS Write") | {id, name}'
 ```
 
-The create response holds the only copy of the secret in `.value`. Preview the request, send stdout to a private
-file, and never print it. Write tokens to their destination only after every create call has succeeded.
+The create response holds the only copy of the secret in `.value`. Preview the request, send stdout to a private file,
+and never print it. Write tokens to their destination only after every create call has succeeded.
 
 ```bash
 policies='[{"effect":"allow","permission_groups":[{"id":"<ZONE_READ_ID>"},{"id":"<DNS_WRITE_ID>"}],
@@ -58,15 +58,15 @@ tmp=$(mktemp -d)
 
 ## Store the token
 
-Terraform reads input variables from `TF_VAR_<name>`. On hosts provisioned by workspace-setup, put such
-credentials in `~/.config/shell/env.d/<NN>-<service>.sh` with mode 0600 and one `export NAME='value'` line per
-variable; every shell sources that directory. Check the file with `sh -n`, `bash -n` and `shellcheck`, then remove
-the temporary directory. Shells that were already open need the file sourced again.
+Terraform reads input variables from `TF_VAR_<name>`. On hosts provisioned by workspace-setup, put such credentials in
+`~/.config/shell/env.d/<NN>-<service>.sh` with mode 0600 and one `export NAME='value'` line per variable; every shell
+sources that directory. Check the file with `sh -n`, `bash -n` and `shellcheck`, then remove the temporary directory.
+Shells that were already open need the file sourced again.
 
 ## Configure the provider
 
-Use one aliased provider per account. Ephemeral variables (Terraform 1.10 and later) keep tokens out of state
-and saved plans.
+Use one aliased provider per account. Ephemeral variables (Terraform 1.10 and later) keep tokens out of state and saved
+plans.
 
 ```hcl
 terraform {
@@ -110,27 +110,25 @@ resource "cloudflare_dns_record" "www" {
 ```
 
 Name the `provider` in every resource, data source and `import` block. Without it, Terraform uses the unaliased
-configuration, which takes its token from `CLOUDFLARE_API_TOKEN` instead of the account's variable. Run Terraform
-with `-input=false` so an unset variable fails instead of waiting at a prompt.
+configuration, which takes its token from `CLOUDFLARE_API_TOKEN` instead of the account's variable. Run Terraform with
+`-input=false` so an unset variable fails instead of waiting at a prompt.
 
 ## Verify without changing anything
 
-- Run `bash -lc 'terraform plan -input=false'` to prove a new shell loads the variables and each token lists its
-  zones.
-- Compare the zone count with `cf zones list --per-page 50`. `cf` prints one page, 20 items by default, and
-  reports `result_info.total_count` on stderr.
+- Run `bash -lc 'terraform plan -input=false'` to prove a new shell loads the variables and each token lists its zones.
+- Compare the zone count with `cf zones list --per-page 50`. `cf` prints one page, 20 items by default, and reports
+  `result_info.total_count` on stderr.
 - `GET https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/tokens/verify` with the token returns
   `"status": "active"`.
-- Reading `GET /zones/<ZONE_ID>/dns_records?per_page=1` with the token in every zone proves DNS access without a
-  write.
-- `terraform plan -input=false -out=check.tfplan && unzip -p check.tfplan | grep -c cfat_` prints `0` when the
-  token stayed out of the saved plan. Delete `check.tfplan` afterwards.
+- Reading `GET /zones/<ZONE_ID>/dns_records?per_page=1` with the token in every zone proves DNS access without a write.
+- `terraform plan -input=false -out=check.tfplan && unzip -p check.tfplan | grep -c cfat_` prints `0` when the token
+  stayed out of the saved plan. Delete `check.tfplan` afterwards.
 
 ## Import existing records
 
-Records created outside Terraform are not in its state. Declaring one without importing it makes `apply` try to
-create it again. Provider 5.29.0 has no list resources, so Terraform Search cannot find them; take the IDs from
-the API instead:
+Records created outside Terraform are not in its state. Declaring one without importing it makes `apply` try to create
+it again. Provider 5.29.0 has no list resources, so Terraform Search cannot find them; take the IDs from the API
+instead:
 
 ```bash
 CLOUDFLARE_ACCOUNT_ID=<ACCOUNT_ID> cf dns records list --zone example.com --per-page 100 \
@@ -145,6 +143,6 @@ import {
 }
 ```
 
-`terraform plan -input=false -generate-config-out=generated.tf` writes a resource for each import block. Review
-the generated resources, move them into the configuration, and apply only when the plan reports
+`terraform plan -input=false -generate-config-out=generated.tf` writes a resource for each import block. Review the
+generated resources, move them into the configuration, and apply only when the plan reports
 `N to import, 0 to add, 0 to change, 0 to destroy`.

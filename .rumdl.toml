@@ -1,0 +1,9 @@
+# Markdown lint and format, GitHub Flavored Markdown: `uvx rumdl fmt .` then `uvx rumdl check .`, from the repository
+# root. Files Git ignores are skipped.
+[global]
+flavor = "gfm"
+line-length = 120
+
+[MD013]
+reflow = true
+reflow-mode = "normalize"
