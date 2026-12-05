@@ -274,6 +274,13 @@ sandbox_add_plugin 'bloat@somewhere'
 out=$(plugins_report_undeclared 2>&1)
 assert_contains "reports the undeclared plugin" "$out" "'bloat@somewhere' installed but not declared"
 assert_contains "undeclared plugin is not uninstalled" "$(claude_installed_plugins)" "bloat@somewhere"
+# Plugins Claude Code ships or syncs from the account are not user configuration.
+sandbox_add_plugin 'shipped@builtin'
+sandbox_add_plugin "$(printf 'account@synced\tsynced')"
+out=$(plugins_report_undeclared 2>&1)
+assert_absent "a builtin plugin is not reported" "$out" "'shipped@builtin'"
+assert_absent "a synced plugin is not reported" "$out" "'account@synced'"
+assert_contains "a user install still is" "$out" "'bloat@somewhere' installed but not declared"
 
 out=$( { verify_mcp; verify_plugins; } 2>&1 )
 assert_absent "verification finds no problems" "$out" "✗"

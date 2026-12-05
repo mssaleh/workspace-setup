@@ -55,13 +55,17 @@ plugins_converge() {
   done < <(manifest_rows_of plugins)
 }
 
+# Claude Code 2.1.332 lists the plugins it ships under the builtin marketplace
+# and those synced from the claude.ai account with scope synced; neither is
+# the user's configuration.
 plugins_report_undeclared() {
-  local declared name
+  local declared name rows
   declared=$(manifest_rows_of plugins | awk -F'\t' '{print $4"@"$2}' | sort -u)
+  rows=$(claude_plugin_rows) || return 0
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
     grep -qxF "$name" <<< "$declared" || info "claude: plugin '$name' installed but not declared (left alone)"
-  done < <(claude_installed_plugins)
+  done < <(awk -F'\t' '$2 != "synced" && $1 !~ /@builtin$/ { print $1 }' <<< "$rows" | sort -u)
   return 0
 }
 
