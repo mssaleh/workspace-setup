@@ -137,7 +137,8 @@ json_servers() {           # <state file> <indent> — "name": { … } members
   printf '  }\n}\n'
 } > "$H/.copilot/mcp-config.json"
 
-# agy 1.5.17 writes serverUrl and a disabled flag.
+# agy 1.5.17 writes serverUrl and a disabled flag; 1.5.18 escapes & < > as Go's
+# encoding/json does.
 { printf '{\n  "mcpServers": {\n'
   first=1
   while IFS=$'\t' read -r name kind target; do
@@ -148,7 +149,7 @@ json_servers() {           # <state file> <indent> — "name": { … } members
       printf '      "disabled": true,\n'
     fi
     if [[ "$kind" == remote ]]; then
-      printf '      "serverUrl": "%s"\n' "$target"
+      printf '      "serverUrl": "%s"\n' "$(sed 's/&/\\u0026/g; s/</\\u003c/g; s/>/\\u003e/g' <<< "$target")"
     else
       printf '      "args": '; server_command antigravity "$name" "$target" args
       printf ',\n      "command": '; server_command antigravity "$name" "$target" command
@@ -288,17 +289,23 @@ case "$cmd" in
       [[ -n "$names" && "$names" != '*' ]] || names=$(whole_name "$source")
     fi
     IFS=',' read -ra list <<< "$names"
+    # skills 1.10.1 records a moved repository under GitHub's current name.
+    recorded=$(sed -n "s#^$source=\(.*\)\$#\1#p" <<< "${SKILLS_STUB_CANONICAL:-}" | head -1)
     for n in ${list[@]+"${list[@]}"}; do
       [[ -n "$n" ]] || continue
+      # cleanAndCreateDirectory replaces whatever holds the name, a link included.
+      rm -rf "${STORE:?}/$n"
       mkdir -p "$STORE/$n"
       printf -- '---\nname: %s\n---\n' "$n" > "$STORE/$n/SKILL.md"
-      printf '%s\n' "$source" > "$SANDBOX/state/source-$n"
+      printf '%s\n' "${recorded:-$source}" > "$SANDBOX/state/source-$n"
       lock_add "$n"
     done ;;
   remove)
     IFS=',' read -ra list <<< "$names"
     for n in ${list[@]+"${list[@]}"}; do
       [[ -n "$n" ]] || continue
+      # skills 1.10.1 keeps a skill another detected agent holds, yet exits 0.
+      [[ ",${SKILLS_STUB_KEEP:-}," != *",$n,"* ]] || continue
       rm -rf "${STORE:?}/$n"
       lock_del "$n"
     done ;;

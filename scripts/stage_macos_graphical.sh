@@ -2,14 +2,6 @@
 # scripts/stage_macos_graphical.sh — Darwin-only applications, font, Kitty,
 # and explicitly authorized Apple Terminal integration.
 
-# The profile name is one Terminal.app does not ship: macOS 27 bundles its own
-# "Clear Dark" (Initial Settings) and selects it by default, so a shared name
-# made Apple's profile indistinguishable from this one.
-apple_terminal_profile_exists() {
-  defaults read com.apple.Terminal 'Window Settings' 2>/dev/null \
-    | grep -Eq '^[[:space:]]*"?Workspace"?[[:space:]]*='
-}
-
 # A .terminal plist handed to `open` is the supported import path: Terminal.app
 # reads the file and installs the profile itself. `defaults write ... -dict-add`
 # with an XML *string* value silently stores a string rather than a dict, and
@@ -94,32 +86,24 @@ ensure_vscode_cli_links() {
   return 0
 }
 
+# macOS 27 runs only on Apple silicon, so each download is the arm64 build.
 macos_app_download_url() {
-  local app="$1" arch version
-  case "$(uname -m)" in
-    arm64|aarch64) arch=arm64 ;;
-    x86_64|amd64) arch=x64 ;;
-    *) return 1 ;;
-  esac
+  local app="$1" version
   case "$app" in
     visual-studio-code)
-      [[ "$arch" == arm64 ]] && arch=darwin-arm64 || arch=darwin
-      printf '%s/%s/stable\n' "$VSCODE_MACOS_DOWNLOAD_BASE" "$arch" ;;
+      printf '%s/darwin-arm64/stable\n' "$VSCODE_MACOS_DOWNLOAD_BASE" ;;
     libreoffice)
       version=$(curl -fsSL "$LIBREOFFICE_DOWNLOAD_BASE/" \
         | sed -n 's/.*href="\([0-9][0-9.]*\)\/".*/\1/p' \
         | jq -Rsr 'split("\n") | map(select(test("^[0-9]+(\\.[0-9]+)+$"))) | sort_by(split(".") | map(tonumber)) | last // empty') \
         || return 1
       [[ -n "$version" ]] || return 1
-      [[ "$arch" == arm64 ]] && arch=aarch64 || arch=x86-64
-      printf '%s/%s/mac/%s/LibreOffice_%s_MacOS_%s.dmg\n' \
-        "$LIBREOFFICE_DOWNLOAD_BASE" "$version" "$arch" "$version" "$arch"
+      printf '%s/%s/mac/aarch64/LibreOffice_%s_MacOS_aarch64.dmg\n' \
+        "$LIBREOFFICE_DOWNLOAD_BASE" "$version" "$version"
       ;;
     maccy) printf '%s\n' "$MACCY_MACOS_DOWNLOAD_URL" ;;
     google-chrome) printf '%s\n' "$GOOGLE_CHROME_MACOS_DOWNLOAD_URL" ;;
-    chatgpt)
-      [[ "$arch" == arm64 ]] || { warn "OpenAI's documented macOS app download requires Apple silicon"; return 1; }
-      printf '%s\n' "$CHATGPT_MACOS_DOWNLOAD_URL" ;;
+    chatgpt) printf '%s\n' "$CHATGPT_MACOS_DOWNLOAD_URL" ;;
     claude)
       # Claude Desktop 4.4212's public update feed avoids the download page's
       # interactive browser challenge. A changed feed fails URL resolution.
@@ -219,7 +203,7 @@ stage_macos_fonts() {
 
 stage_macos_kitty() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
-  if ! host_is_workstation || [[ -n "${SKIP_FONT:-}" || -n "${SKIP_KITTY:-}" ]]; then
+  if ! host_is_workstation || [[ -n "${SKIP_FONT:-}${SKIP_MACOS_APPS:-}${SKIP_KITTY:-}" ]]; then
     info "Kitty application not requested; xterm-kitty terminfo remains available"
     return 0
   fi

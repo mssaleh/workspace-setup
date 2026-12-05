@@ -26,6 +26,8 @@ chmod +x "$MACOS_FIREWALL_BIN"
 # shellcheck disable=SC1091
 . "$TEST_ROOT/lib/log.sh"
 # shellcheck disable=SC1091
+. "$TEST_ROOT/lib/config.sh"
+# shellcheck disable=SC1091
 . "$TEST_ROOT/scripts/stage_macos_remote.sh"
 
 launchctl() {
@@ -47,13 +49,13 @@ pmset() {
 }
 
 report=$(stage_macos_remote_audit 2>&1)
-[[ "$report" == *'Remote Login: enabled'* ]]
-[[ "$report" == *'yes test is a member'* ]]
-[[ "$report" == *'authorized_keys: 2 active entries, mode=600'* ]]
-[[ "$report" == *'FileVault is On.'* ]]
-[[ "$report" == *'Firewall is enabled.'* ]]
-[[ "$report" == *'Battery Power: sleep 5'* ]]
-[[ "$report" == *'Full Disk Access'* ]]
+[[ "$report" == *'Remote Login: enabled'* ]] || exit 1
+[[ "$report" == *'yes test is a member'* ]] || exit 1
+[[ "$report" == *'authorized_keys: 2 active entries, mode=600'* ]] || exit 1
+[[ "$report" == *'FileVault is On.'* ]] || exit 1
+[[ "$report" == *'Firewall is enabled.'* ]] || exit 1
+[[ "$report" == *'Battery Power: sleep 5'* ]] || exit 1
+[[ "$report" == *'Full Disk Access'* ]] || exit 1
 
 # The audit file must stay setter-free. These are the mutating forms of every
 # subsystem it inspects; a future addition fails before it reaches a Mac.

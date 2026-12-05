@@ -7,17 +7,6 @@ if [[ "${__WORKSPACE_ZSHRC_PID:-}" == "$$" ]]; then
 fi
 __WORKSPACE_ZSHRC_PID=$$
 
-# SSH agent socket — see ~/.bashrc for the full rationale. zsh needs the same
-# guard because the systemd user ssh-agent.socket sets SSH_AUTH_SOCK in the
-# user manager environment, not in every shell. macOS doesn't need this.
-if [[ -z "${SSH_AUTH_SOCK:-}" && -n "${XDG_RUNTIME_DIR:-}" ]] && [[ "$(uname -s)" != Darwin ]]; then
-  if [[ -S "$XDG_RUNTIME_DIR/openssh_agent" ]]; then
-    export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/openssh_agent"
-  elif [[ -S "$XDG_RUNTIME_DIR/ssh-agent.socket" ]]; then
-    export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket"
-  fi
-fi
-
 # History
 HISTFILE="$HOME/.zsh_history"
 HISTSIZE=100000
@@ -32,9 +21,7 @@ setopt INTERACTIVE_COMMENTS
 
 # Completion. Homebrew tools ship completions in $BREW_PREFIX/share/zsh/site-functions,
 # which must be on fpath BEFORE compinit runs (this is what fixes `_eza: function not found`).
-# On Linux, the system zsh completions live in /usr/share/zsh/site-functions (already on
-# the default fpath), and bash-completion-equivalent tools ship their own _foo files there
-# via apt. $BREW_PREFIX is exported by ~/.zshenv (with a `brew --prefix` fallback).
+# $BREW_PREFIX is exported by ~/.zshenv.
 if [[ -n "${BREW_PREFIX:-}" && -d "$BREW_PREFIX/share/zsh/site-functions" ]]; then
   fpath=("$BREW_PREFIX/share/zsh/site-functions" $fpath)
 fi
@@ -121,7 +108,8 @@ function y() {
 	local tmp cwd
 	tmp="$(mktemp "${TMPDIR:-/tmp}/yazi-cwd.XXXXXX")"
 	command yazi "$@" --cwd-file="$tmp"
-	IFS= read -r -d '' cwd < "$tmp" 2>/dev/null || cwd=""
+	# yazi writes no terminator, so read reaches EOF and returns 1 with cwd set.
+	IFS= read -r -d '' cwd < "$tmp" 2>/dev/null
 	[ -n "$cwd" ] && [ "$cwd" != "$PWD" ] && [ -d "$cwd" ] && builtin cd -- "$cwd"
 	command rm -f -- "$tmp"
 }
@@ -163,12 +151,10 @@ function ds() {
 function s() { TERM=xterm-256color command ssh -S none "$@"; _ssh_restore_term $?; }
 
 # ks: opt in to Kitty's ssh kitten for hosts where you want Kitty integration.
-# The kitten refuses to run outside a kitty window ("Error: The SSH kitten is
-# meant to run inside a kitty window") — it needs kitty's escape-code channel to
-# ship terminfo and shell integration to the remote. Testing for the binary
-# alone was the wrong gate: kitten is on PATH in every terminal, so from GNOME
-# Terminal or a plain tty ks errored out instead of taking the ssh fallback that
-# the else-branch exists for.
+# The kitten runs only inside a kitty window ("Error: The SSH kitten is meant to
+# run inside a kitty window"): it ships terminfo and shell integration over
+# kitty's escape-code channel. kitten is on PATH in every terminal, so the gate
+# is KITTY_WINDOW_ID, and other terminals take plain ssh.
 function ks() {
   if [ -n "$KITTY_WINDOW_ID" ] && command -v kitten >/dev/null 2>&1; then
     kitten ssh "$@"
@@ -217,18 +203,11 @@ if command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init zsh)"
 fi
 
-# Plugins (Homebrew, sourced — not aliases). Syntax highlighting is sourced at
-# the absolute end of the file, as required by the plugin.
-# OS-aware: on Homebrew they live under $BREW_PREFIX/share/<plugin>/; on Linux
-# Ubuntu packages (zsh-autosuggestions,
-# zsh-syntax-highlighting) they live in /usr/share/zsh-<plugin>/.
+# Plugins from Homebrew, under $BREW_PREFIX/share/<plugin>/. Syntax
+# highlighting is sourced at the absolute end of the file, as the plugin requires.
 _zsh_plugin() {
-  local name="$1" file="$2"
-  local brew_path="${BREW_PREFIX:-/opt/homebrew}/share/$name/$file"
-  local linux_path="/usr/share/$name/$file"
-  [[ -r "$brew_path" ]]  && { source "$brew_path";  return 0; }
-  [[ -r "$linux_path" ]] && { source "$linux_path"; return 0; }
-  return 1
+  local plugin="${BREW_PREFIX:-/opt/homebrew}/share/$1/$2"
+  [[ -r "$plugin" ]] && source "$plugin"
 }
 _zsh_plugin zsh-autosuggestions zsh-autosuggestions.zsh
 

@@ -23,30 +23,17 @@ array_has() {
 }
 
 # Native managers must not compete with Homebrew launchers.
-for _native in rustup uv-standalone kitty aws-cli claude codex copilot agy; do
-  array_has "$_native" "${PROVIDERS_COMMON_UPSTREAM[@]}"
-done
 for _native in rustup uv ruff awscli container; do
   if array_has "$_native" "${PACKAGES_BREW[@]}"; then
     printf 'native provider also requested from Homebrew: %s\n' "$_native" >&2
     exit 1
   fi
 done
-array_has apple-container-signed-pkg "${PROVIDERS_MACOS_UPSTREAM[@]}"
 upstream_has_project container
-array_has opencode "${PROVIDERS_LINUX_UPSTREAM[@]}"
 array_has anomalyco/tap/opencode-v2 "${PACKAGES_BREW[@]}"
 array_has anomalyco/tap "${BREW_TAPS[@]}"
-for _desktop in kitty visual-studio-code libreoffice maccy chatgpt claude; do
-  if array_has "$_desktop" "${PACKAGES_BREW_CASK[@]}"; then
-    printf 'desktop app requested from Homebrew: %s\n' "$_desktop" >&2
-    exit 1
-  fi
-done
-array_has font-jetbrains-mono-nerd-font "${PACKAGES_BREW_CASK[@]}"
 upstream_has_project copilot
 array_has neurosnap/tap/zmx "${PACKAGES_BREW[@]}"
-array_has zmx "${PROVIDERS_LINUX_UPSTREAM[@]}"
 upstream_has_project zmx
 if array_has tmux "${PACKAGES_APT[@]}" || array_has tmux "${PACKAGES_BREW[@]}"; then
   printf 'tmux returned to the managed package inventory\n' >&2
@@ -67,7 +54,6 @@ array_has container-compose "${PACKAGES_BREW[@]}"
 # Node.js is NodeSource-owned on Linux. Leaving either name in PACKAGES_APT
 # would let apt reinstall the distribution build — and the distribution `npm`
 # is a separate package that pulls its own, older, nodejs with it.
-array_has nodejs "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
 for _apt_node in nodejs npm; do
   if array_has "$_apt_node" "${PACKAGES_APT[@]}"; then
     printf 'Node.js is NodeSource-owned on Linux; remove %s from PACKAGES_APT\n' "$_apt_node" >&2
@@ -109,7 +95,7 @@ for _parity in yq cosign; do
     printf '%s must stay Homebrew-owned on macOS\n' "$_parity" >&2
     exit 1
   }
-  array_has "$_parity" "${PROVIDERS_LINUX_UPSTREAM[@]}" || {
+  upstream_has_project "$_parity" || {
     printf '%s must be upstream-owned on Linux\n' "$_parity" >&2
     exit 1
   }
@@ -146,14 +132,9 @@ fi
 for _repo_pkg in git gh cmake; do
   array_has "$_repo_pkg" "${PACKAGES_APT[@]}"
 done
-array_has git "${PROVIDERS_UBUNTU_PPA[@]}"
-array_has gh "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
-array_has cmake "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
 
 # The Codex app is the packaged desktop application and is distinct from the
 # Codex CLI, which uses OpenAI's installer on both platforms.
-array_has chatgpt "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
-array_has codex "${PROVIDERS_LINUX_UPSTREAM[@]}"
 if array_has "$CODEX_APP_PACKAGE" "${PACKAGES_APT[@]}"; then
   printf 'the Codex app bootstraps its own repository; remove %s from PACKAGES_APT\n' \
     "$CODEX_APP_PACKAGE" >&2
@@ -211,7 +192,6 @@ for _uv_tool in "${UV_TOOLS_LINUX[@]}"; do
   fi
 done
 array_has azure-cli "${PACKAGES_BREW_CLI_CASK[@]}"
-array_has google-cloud-cli "${PROVIDERS_MACOS_UPSTREAM[@]}"
 if array_has azure-cli "${PACKAGES_BREW[@]}"; then
   printf 'Azure CLI must use the declared Homebrew cask\n' >&2
   exit 1
@@ -222,26 +202,20 @@ array_has bun "${NPM_TOOLS_LINUX[@]}"
 array_has agent-browser "${NPM_TOOLS_LINUX[@]}"
 array_has agent-browser "${PACKAGES_BREW[@]}"
 # Google Chrome: Google's own package on Linux, its disk image on macOS.
-array_has google-chrome-stable "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
 array_has google-chrome "${MACOS_DIRECT_APPS[@]}"
-[[ "$(macos_app_path google-chrome)" == "/Applications/Google Chrome.app" ]]
+[[ "$(macos_app_path google-chrome)" == "/Applications/Google Chrome.app" ]] || exit 1
 array_has oven-sh/bun/bun "${PACKAGES_BREW[@]}"
 array_has rtk-ai/tap/rtk "${PACKAGES_BREW[@]}"
 upstream_has_project rtk
 array_has yazi "${PACKAGES_APT[@]}"
 array_has yazi "${PACKAGES_BREW[@]}"
 for _cloud_tool in openai ant; do
-  array_has "$_cloud_tool" "${PROVIDERS_LINUX_UPSTREAM[@]}"
   upstream_has_project "$_cloud_tool"
 done
 array_has openai/tools/openai "${PACKAGES_BREW_CLI_CASK[@]}"
 array_has anthropics/tap/ant "${PACKAGES_BREW_CLI_CASK[@]}"
-array_has gddy "${PROVIDERS_COMMON_UPSTREAM[@]}"
 upstream_has_project gddy
-array_has google-cloud-cli "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
-array_has azure-cli "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
 array_has ttscoff/thelab/apex "${PACKAGES_BREW[@]}"
-array_has apex "${PROVIDERS_LINUX_UPSTREAM[@]}"
 upstream_has_project apex
 
 # xsel is an X11 clipboard client. Linux keeps it; PACKAGES_BREW is read only
@@ -271,7 +245,6 @@ array_has dialout "${WORKSTATION_GROUPS[@]}"
 # Git ships no credential manager of its own on Linux: the upstream build
 # provides only cache (memory) and store (plaintext). GCM comes from its GitHub
 # release, so it needs a project entry for the currency check to compare against.
-array_has git-credential-manager "${PROVIDERS_LINUX_UPSTREAM[@]}"
 if ! upstream_has_project git-credential-manager; then
   printf 'git-credential-manager must declare a project in UPSTREAM_RELEASE_PROJECTS\n' >&2
   exit 1
@@ -300,7 +273,6 @@ esac
 # Visual Studio Code comes from Microsoft's downloads. It must not appear in
 # PACKAGES_APT, which would let the distribution
 # answer to the name if the vendor archive failed to register.
-array_has code "${PROVIDERS_LINUX_OFFICIAL_REPO[@]}"
 for _app in visual-studio-code libreoffice maccy; do
   array_has "$_app" "${MACOS_DIRECT_APPS[@]}"
 done

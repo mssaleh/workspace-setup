@@ -37,16 +37,15 @@ _source_first() {
 # Non-interactive `ssh host cmd` bypasses ~/.bash_profile but DOES read
 # ~/.bashrc, so Homebrew and ~/.local/bin must be asserted before the
 # interactivity gate below or remote commands get the bare sshd PATH.
-# A bare sshd PATH cannot find Apple Silicon Homebrew, so probe its standard
-# absolute locations as well as command -v. Intel macOS and Linuxbrew are also
-# covered. Never synthesize /bin from an empty prefix.
+# A bare sshd PATH cannot find Homebrew, so probe its standard absolute
+# locations as well as command -v: /opt/homebrew on macOS 27, which runs only on
+# Apple silicon, and Linuxbrew. Never synthesize /bin from an empty prefix.
 _find_brew_bin() {
   local candidate path_brew
   local -a candidates
-  case "$(uname -s):$(uname -m)" in
-    Darwin:arm64|Darwin:aarch64) candidates=(/opt/homebrew/bin/brew /usr/local/bin/brew) ;;
-    Darwin:*)                   candidates=(/usr/local/bin/brew /opt/homebrew/bin/brew) ;;
-    *)                          candidates=(/home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew /opt/homebrew/bin/brew) ;;
+  case "$OSTYPE" in
+    darwin*) candidates=(/opt/homebrew/bin/brew /usr/local/bin/brew) ;;
+    *)       candidates=(/home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew /opt/homebrew/bin/brew) ;;
   esac
   for candidate in "${candidates[@]}"; do
     [[ -x "$candidate" ]] && { printf '%s\n' "$candidate"; return 0; }
@@ -146,10 +145,11 @@ esac
 _path_append "$NPM_PACKAGES/bin"
 export NPM_PACKAGES NODE_PATH
 
-# `opencode upgrade` reruns opencode's installer without --no-modify-path, and
-# the installer appends an export line to this file unless its directory is
-# already on PATH. Appended: ~/.local/bin holds the verified link to the binary.
-_path_append "$HOME/.opencode/bin"
+# Linux: `opencode upgrade` reruns opencode's installer without
+# --no-modify-path, and the installer appends an export line to this file
+# unless its directory is already on PATH. Appended: ~/.local/bin holds the
+# verified link to the binary. macOS uses Homebrew's OpenCode instead.
+[[ "$OSTYPE" == darwin* ]] || _path_append "$HOME/.opencode/bin"
 
 export PATH BREW_PREFIX
 unset _brew_bin
@@ -163,8 +163,8 @@ unset -f _find_brew_bin _path_prepend _path_append
 # Linux: a fresh `sudo -i` shell, an SSH session with a stripped env, or a
 #   minimal container can land with LANG=C / LANG=POSIX (ASCII-only — breaks
 #   git, less, python) or LANG= (empty).
-# Default to en_US.UTF-8 (universally available, locale-neutral for CLI work)
-# unless the current LANG is already UTF-8-capable.
+# Unless the current LANG is already UTF-8-capable, Linux uses C.UTF-8, which
+# glibc always provides and which keeps C's collation, and macOS en_US.UTF-8.
 # A forwarded locale this host lacks (ssh sends LANG and LC_*) is reset to
 # C.UTF-8 first by Ubuntu's own check, which /etc/profile.d/01-locale-fix.sh
 # runs only for login shells.
@@ -173,7 +173,8 @@ if [[ -x /usr/bin/locale-check ]]; then
 fi
 case "${LANG:-}" in
   *.UTF-8|*.utf8) : ;;                                   # already UTF-8 → leave it
-  *) export LANG=en_US.UTF-8 ;;                          # unset/empty/C/POSIX → upgrade
+  *) if [[ "$OSTYPE" == darwin* ]]; then export LANG=en_US.UTF-8
+     else export LANG=C.UTF-8; fi ;;                     # unset/empty/C/POSIX → upgrade
 esac
 
 # Host-local environment; see ~/.config/shell/README. Before the interactivity
@@ -383,12 +384,10 @@ function ds() {
 function s() { TERM=xterm-256color command ssh -S none "$@"; __ssh_restore_term $?; }
 
 # ks: opt in to Kitty's ssh kitten for hosts where you want Kitty integration.
-# The kitten refuses to run outside a kitty window ("Error: The SSH kitten is
-# meant to run inside a kitty window") — it needs kitty's escape-code channel to
-# ship terminfo and shell integration to the remote. Testing for the binary
-# alone was the wrong gate: kitten is on PATH in every terminal, so from GNOME
-# Terminal or a plain tty ks errored out instead of taking the ssh fallback that
-# the else-branch exists for.
+# The kitten runs only inside a kitty window ("Error: The SSH kitten is meant to
+# run inside a kitty window"): it ships terminfo and shell integration over
+# kitty's escape-code channel. kitten is on PATH in every terminal, so the gate
+# is KITTY_WINDOW_ID, and other terminals take plain ssh.
 function ks() {
   if [ -n "$KITTY_WINDOW_ID" ] && command -v kitten >/dev/null 2>&1; then
     kitten ssh "$@"

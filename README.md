@@ -27,6 +27,9 @@ bash setup.sh
 # Provision the host without synchronizing agents:
 bash setup.sh host
 
+# List what a run would install, upgrade, remove, or register, without changing the host:
+bash setup.sh plan
+
 # Configure agents on an existing host, without provisioning or sudo:
 bash setup.sh agents --dry-run
 bash setup.sh agents
@@ -41,6 +44,15 @@ Agent-only runs require the CLIs and Node.js to be installed already. They can f
 login shell loads their paths. `--dry-run`, `--update`, and pruning flags apply to the `agents` command; host reruns
 refresh the declared software inventory.
 
+`bash setup.sh plan` reports each stage's pending decisions with the same helpers the stages use: vendor archives to
+add, apt's simulation of the package batch (installs, upgrades, and removals such as the tmux migration), Homebrew's dry
+runs of the formula and cask commands, upstream releases to install or upgrade, baseline source builds with their
+temporary build packages, uv and npm tools, agent CLI updaters, group and Flathub changes, and the alternate
+installations postflight would retire. It ends with the agents dry run. It uses the cached apt and Homebrew metadata,
+which a real run refreshes first, so a run can find newer versions. It installs, removes, and writes no configuration;
+it runs the installed tools' version and listing commands, which can update those tools' own logs and caches.
+Configuration file changes are not listed.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mssaleh/workspace-setup/main/setup.sh | bash -s -- agents --dry-run
 ```
@@ -51,7 +63,7 @@ has no wget until Homebrew installs one. Point `REPO_ARCHIVE_URL` at a `file://`
 Re-running is safe: every stage inspects the provider's real artifacts and only applies missing deltas. If you run from
 a clone, the clone is not needed afterward and can be deleted.
 
-Apple Container requires Apple silicon. Set `SKIP_CONTAINER=1` when that runtime is unavailable.
+Set `SKIP_CONTAINER=1` to leave out Apple Container.
 
 On macOS, host role and invocation context are separate. The default `HOST_PROFILE` is `workstation`, including when
 that workstation is provisioned over SSH. An SSH or noninteractive run still installs the requested workstation
@@ -67,9 +79,11 @@ Set `SKIP_CHROME=1` to skip that package.
 |---|---|
 | **context** | On macOS, separately classifies the host as `workstation`/`headless` and the current run as `local`/`ssh`/`noninteractive`. Host role controls installation; session kind controls whether GUI activation is permitted. Neither the login shell nor the default terminal is changed. On Linux only the host role applies: `HOST_PROFILE=headless` drops the desktop stages, GUI applications and SSH key generation. |
 | **bootstrap** | On macOS, verifies that the selected Xcode Command Line Tools actually provide `xcrun clang` before touching Homebrew, then discovers Homebrew at its real prefix or installs it. It never launches the asynchronous CLT installer dialog. On Linux, ensures curl + git. |
-| **packages** | Installs the cross-platform CLI toolbox: `eza`, `fd`, `bat`, `ripgrep` (`rg`), `fzf`, `zoxide`, `yazi`, `bun`, `rtk`, `git`, `git-delta` (`delta`), `lazygit`, `gh`, `zmx`, `rsync`, `rclone`, `nmap`, `jq`, `yq`, `pandoc`, `7zz` (`7z`), `cmake`, `ninja`, `node`, `uv`, `ruff`, `helm`, `kubectl`, `terraform`, `cosign`, `ffmpeg`, `poppler` (`poppler-utils`), `nano`, `himalaya`, `ncdu`, `shellcheck`, `pre-commit`, … It installs `xterm-kitty` terminfo as a non-GUI SSH capability on every host. Where a Linux release's apt has no `git-delta`, `eza` or `lazygit`, their upstream releases install into `~/.local/bin`. On Linux it registers **every** vendor archive before installing anything (see below), then installs the toolbox, the **Claude Desktop** app (skip with `SKIP_CLAUDE_DESKTOP=1`), the **Codex app** (skip with `SKIP_CODEX_APP=1`) and **Google Chrome** (skip with `SKIP_CHROME=1`). |
-| **docker** | Linux only: installs the official **Docker Engine** + **Docker Compose v2** from download.docker.com. Docker's documented pre-clean of the distribution's `docker.io`, `containerd` and `runc` names every package apt would take with them before it runs, since those runtimes carry reverse dependencies of their own. A complete, responsive official installation is a no-op on rerun. |
+| **packages** | Installs the cross-platform CLI toolbox: `eza`, `fd`, `bat`, `ripgrep` (`rg`), `fzf`, `zoxide`, `yazi`, `bun`, `rtk`, `git`, `git-delta` (`delta`), `lazygit`, `gh`, `zmx`, `rsync`, `rclone`, `nmap` (Ubuntu only), `jq`, `yq`, `pandoc`, `7zz` (`7z`), `cmake`, `ninja`, `node`, `uv`, `ruff`, `helm`, `kubectl`, `terraform`, `cosign`, `ffmpeg`, `poppler` (`poppler-utils`), `nano`, `himalaya`, `ncdu`, `shellcheck`, `pre-commit`, … On macOS, `ruff` and `pre-commit` are uv tools, and `nmap` is not installed because Homebrew's formulae depend on a Python other than 3.14. It installs `xterm-kitty` terminfo as a non-GUI SSH capability on every host. Where a Linux release's apt has no `git-delta`, `eza` or `lazygit`, their upstream releases install into `~/.local/bin`. On Linux it registers its vendor archives before installing the toolbox (see below; Docker's comes with the docker stage) and generates the `en_US.UTF-8` locale that SSH clients forward, then installs the toolbox, the **Claude Desktop** app (skip with `SKIP_CLAUDE_DESKTOP=1`), the **Codex app** (skip with `SKIP_CODEX_APP=1`) and **Google Chrome** (skip with `SKIP_CHROME=1`). |
+| **docker** | Linux only: installs the official **Docker Engine** + **Docker Compose v2** from download.docker.com. Once Docker's archive is trusted and indexed, Docker's documented pre-clean of the distribution's `docker.io`, `containerd` and `runc` names every package apt would take with them before it runs, since those runtimes carry reverse dependencies of their own. It adds the user to the `docker` group, which is root-equivalent. A complete, responsive official installation is a no-op on rerun. |
+| **groups** | Linux only: adds the user to the device groups the host defines among `dialout`, `kvm`, `render`, `video` and `audio`, for serial devices, virtualization, GPUs and sound from SSH sessions and user services. A group the host lacks is skipped; a grant that fails stops setup, and postflight reports membership that is missing later. New membership applies at the next login. |
 | **toolchains** | Updates Rust stable through native rustup while preserving the selected default and other toolchains. Astral's installer owns uv. Coding and cloud CLIs use vendor-maintained Brew taps or practical vendor installers; Linux cloud CLIs also use official apt repositories. npm tracks the registry's stable release alongside Cloudflare CLI and Linux Bun. `markitdown[all]` and macOS Ruff use uv tools. |
+| **flatpak** | Linux only, unless `SKIP_FLATPAK=1`: adds the system Flathub remote and, on a desktop unless `SKIP_FLATPAK_DESKTOP=1`, the GNOME Software Flatpak plugin. A remote that cannot be added stops setup, and postflight reports one that is missing later; a disabled one is reported and left disabled. |
 | **configuration** | Converges ordinary files under `$HOME`; repairs old links into temporary checkouts, atomically upgrades exact known historical versions, semantically merges supported JSON/TOML/Git/ssh formats and repairs a shell startup file that has lost the host-local environment loader, preserves ambiguous user-owned content, installs the coding-agent guardrails, lets Codex's sandbox write buildx state when Docker is installed, removes the bundled-skill copies earlier runs placed in agent homes when they are unedited, and provisions the host-local environment directory `~/.config/shell/env.d/` that the supported shells source. |
 | **completions** | macOS only: runs `brew completions link` when Homebrew reports that external-command completions are not linked, then generates and syntax-checks Bash/Zsh completions from the installed Codex, rustup/cargo, opencode, Container, and Container Compose binaries. Existing files without this setup's ownership marker are preserved. Linux retains its existing himalaya loader only. |
 | **containers** | macOS only: installs or updates Apple's signed Container package while stopped, ensures Rosetta, and writes only the stable build/registry defaults. The Container system remains stopped for on-demand laptop use unless `CONTAINER_START=1`; it is never stopped automatically. `container-compose` is supplied separately by Homebrew. |
@@ -79,7 +93,7 @@ Set `SKIP_CHROME=1` to skip that package.
 | **browser** | Ubuntu headless setup selects packaged Chrome for agent-browser and reports its headless launch result. In other profiles, or when `SKIP_CHROME=1`, agent-browser uses an available Chrome or downloads Chrome for Testing. A failed fallback download is reported. |
 | **terminal profile** | macOS imports the scalar-only "Workspace" profile (a name Terminal.app does not ship; macOS 27 bundles its own "Clear Dark") only with `CONFIGURE_APPLE_TERMINAL=1` in a local interactive session, and selects it only with the additional `SET_APPLE_TERMINAL_DEFAULT=1`. Linux converges only previously untouched Ptyxis behavior keys. User choices are preserved. |
 | **updates** | Normal reruns update declared CLI providers within the selected runtime lines and refresh the managed Linux desktop packages from their configured apt repositories. On macOS, desktop bundles use vendor updates, Apple Container updates while stopped, and Homebrew cleanup stays manual. Linux `UPDATE_SYSTEM=1` runs the separate full system update path. |
-| **postflight** | Retains the existing Linux checks. macOS additionally verifies Node 26 and Python 3.14 in actual Bash/Zsh login shells, generated completion registration/security, Kitty's platform layer, Terminal's effective domain when requested, launchd/forwarded SSH-agent state, and Container's requested running/stopped state. |
+| **postflight** | On Linux, also checks Visual Studio Code, the Flathub remote and device-group membership, and reports whether Git and LibreOffice came from their PPAs. macOS additionally verifies Node 26 and Python 3.14 in actual Bash/Zsh login shells, generated completion registration/security, Kitty's platform layer, Terminal's effective domain when requested, launchd/forwarded SSH-agent state, and Container's requested running/stopped state. |
 | **agents** | After host verification, links one user-level instruction file into every agent, installs missing declared skill collections, reconciles user-scope MCP servers using native agent commands, installs Claude plugins, and verifies the resulting configuration. A converged agent run makes no configuration changes; source refresh and pruning are explicit options. |
 
 Desktop features and headless access are independent. Linux desktop integration does not select a default terminal.
@@ -90,9 +104,9 @@ explicitly scoped socket instead.
 ### macOS blast-radius contract
 
 `setup.sh` detects the OS before sourcing `lib/macos.sh` or any macOS stage module (including `stage_completions.sh` and
-`stage_container.sh`). Linux therefore executes the established shared stages without loading the Darwin ones; macOS
-stage entry points also carry `OS_KIND=macos` guards for direct-call defense in depth, and the shared Linux-only checks
-carry the matching `OS_KIND=linux` guard.
+`stage_container.sh`). Linux therefore executes the shared stages without loading the Darwin ones; macOS stage entry
+points also carry `OS_KIND=macos` guards for direct-call defense in depth, and the shared Linux-only checks carry the
+matching `OS_KIND=linux` guard.
 
 | Area | Default behavior | Additional authority required |
 |---|---|---|
@@ -145,9 +159,10 @@ managers or vendor installers when a platform package is unavailable.
 | Claude plugins and marketplaces | `claude plugin`, from the plugin manifests |
 | User-level agent instructions | links to one shared file, by default `~/.agents/AGENTS.md`; agent synchronization starts it from `dotfiles/agents/instructions.md` when no agent has instructions |
 
-Vendor apt entries use deb822 `.sources` files. Matching legacy `.list` entries migrate with inactive `.list.bak`
-backups; existing backups are retained. Unrecognized legacy entries are preserved and stop setup for reconciliation.
-Sources belonging to other applications are left alone.
+Vendor apt entries use deb822 `.sources` files. Matching legacy `.list` entries, including the lines the Kubernetes and
+Google Cloud install instructions write, migrate with inactive `.list.bak` backups; existing backups are retained.
+Unrecognized legacy entries are preserved and stop setup for reconciliation. Docker, NodeSource and Azure CLI sources
+are written as `.sources` files without that migration. Sources belonging to other applications are left alone.
 
 Existing application providers are checked locally before apt installation. LibreOffice and VS Code accept their
 declared Snap and Flatpak equivalents; GNOME Extension Manager accepts its Flathub package. Store availability alone
@@ -191,16 +206,19 @@ reported rather than guessed at.
 ### Making the repository's configuration win
 
 `CONFIG_ADOPT=all` reverses the rule above for everything setup configures: the repository's version replaces yours. A
-colon-separated list of paths or basenames, such as `CONFIG_ADOPT=settings.json:.bashrc`, limits it to those. Each file
-it changes is first copied to `<path>.superseded.<timestamp>` (with a leading dot for zsh's `_*` function files, so zsh
-does not load the copy), and a rerun with nothing left to change writes nothing.
+colon-separated list of paths or basenames, such as `CONFIG_ADOPT=settings.json:.bashrc`, limits it to those. A basename
+names every configured file of that name: `config` covers both `~/.ssh/config` and bat's `config`, so the commands setup
+suggests use full paths. Each file it changes is first copied to `<path>.superseded.<timestamp>` (with a leading dot for
+zsh's `_*` function files, so zsh does not load the copy), and a rerun with nothing left to change writes nothing.
 
 | What setup configures | With `CONFIG_ADOPT` |
 |---|---|
 | Files it ships whole: shell startup files, kitty, bat, yazi, direnv, uv, gh, Codex rules, Copilot hooks, Claude's status line, generated completions, including edited copies and symlinks to other files | Replaced by the shipped file; a symlink's target is left untouched |
 | Claude and Antigravity `settings.json` | The shipped keys take the shipped values, your own `claude-settings.json` still outranks them, other keys stay, and the deny lists are combined |
 | `~/.ssh/config` | The shipped `Host *` directives replace the same directives before any `Host` or `Match` line and in `Host *` blocks, and `SetEnv TERM` takes the shipped value there; per-host blocks stay |
-| `~/.npmrc` and Apple Container's `config.toml` | The keys setup writes take its values; registries, tokens, and resource limits stay |
+| `~/.npmrc` | The keys setup writes take its values; registries and tokens stay |
+| Apple Container's `config.toml` | The keys setup writes, including the registry domain, take its values; resource limits stay |
+| OpenCode configuration | The shipped deny rules replace your rules for the same commands |
 | `~/.gitconfig` | The baseline settings take setup's values, and on Linux Git Credential Manager replaces another credential helper |
 | Ptyxis settings | Setup's values replace the ones you set |
 | Agent instructions and old bundled-skill copies | The shipped instructions become the shared file ([Instructions](#instructions)); edited skill copies move to `~/.agents/superseded/` |
@@ -234,14 +252,14 @@ All optional:
 | `GIT_EMAIL` | `you@example.com` | Email for `~/.gitconfig` `[user].email` |
 | `HOST_PROFILE` | `workstation` | `workstation` installs the requested desktop payload regardless of whether setup is run locally or over SSH. `headless` applies the platform's graphical skip controls. On Linux it sets `SKIP_FONT`, `SKIP_FLATPAK`, `SKIP_LIBREOFFICE`, `SKIP_VSCODE`, `SKIP_CLAUDE_DESKTOP`, `SKIP_CODEX_APP`, `SKIP_GNOME_EXTENSIONS`, `SKIP_SSH` and `INSTALL_RECOMMENDS=0`. |
 | `SETUP_SESSION_KIND` | auto-detected | macOS only: test/orchestration override, exactly `local`, `ssh`, or `noninteractive`; SSH/CI evidence cannot be relabeled `local`, and normal runs should leave this unset |
-| `SKIP_FONT` | (unset) | Existing cross-platform umbrella: skip the graphical font/Kitty stages (and, on macOS, workstation applications and Terminal integration); SSH terminfo remains installed |
+| `SKIP_FONT` | (unset) | Both platforms: skip the graphical font/Kitty stages (and, on macOS, workstation applications and Terminal integration); SSH terminfo remains installed |
 | `SKIP_NERD_FONT` | (unset) | macOS only: skip only the Nerd Font |
 | `SKIP_KITTY` | (unset) | macOS only: skip only the Kitty application; does not remove it or select another terminal |
-| `SKIP_MACOS_APPS` | (unset) | macOS only: skip workstation applications other than the separately controlled font |
-| `SKIP_TERMINAL_PROFILE` | (unset) | macOS only: skip Apple Terminal integration; Linux Ptyxis remains governed by the existing `SKIP_FONT` path |
+| `SKIP_MACOS_APPS` | (unset) | macOS only: skip workstation applications, Kitty included, other than the separately controlled font |
+| `SKIP_TERMINAL_PROFILE` | (unset) | macOS only: skip Apple Terminal integration; on Linux, `SKIP_FONT` controls the Ptyxis profile |
 | `CONFIGURE_APPLE_TERMINAL` | (unset) | `1` permits importing the "Workspace" profile, but only from a detected local interactive session |
 | `SET_APPLE_TERMINAL_DEFAULT` | (unset) | `1`, together with `CONFIGURE_APPLE_TERMINAL=1`, permits selecting "Workspace" inside Terminal.app |
-| `INSTALL_CHATGPT_APP` | (unset) | `1` installs a missing ChatGPT app from OpenAI's download on an Apple silicon Mac |
+| `INSTALL_CHATGPT_APP` | (unset) | `1` installs a missing ChatGPT app from OpenAI's download |
 | `INSTALL_CLAUDE_DESKTOP` | (unset) | `1` installs a missing Claude Desktop app from Anthropic's download |
 | `SKIP_SSH` | (unset) | Set to `1` to skip SSH key generation |
 | `SKIP_DOCKER` | (unset) | Set to `1` to skip the Docker Engine install stage (Linux only) |
@@ -257,7 +275,12 @@ All optional:
 | `SKIP_HEADLESS_CREDENTIALS` | (unset) | Set to `1` to skip the check that credentials are reachable without a GUI session, on a Mac only ever used at its own keyboard (macOS only) |
 | `SSH_KEY_PASSPHRASE` | (unset) | Linux uses an interactive passphrase by default; set `none` for a disposable host |
 | `INSTALL_RECOMMENDS` | `1` | Linux only: `0` installs the toolbox's apt packages without their recommendations; what setup needs from them is declared in `PACKAGES_APT` |
-| `UPDATE_SYSTEM` | (unset) | `1` applies the documented Linux full-upgrade/autoremove path; never used on macOS |
+| `SKIP_FLATPAK` | (unset) | Linux only: skip the Flatpak package and the Flathub stage |
+| `SKIP_FLATPAK_DESKTOP` | (unset) | Linux only: skip the GNOME Software Flatpak plugin |
+| `SKIP_GNOME_EXTENSIONS` | (unset) | Linux only: skip GNOME Extension Manager |
+| `PRESERVE_CLI_DUPLICATES` | (unset) | `1` keeps alternate installations of declared commands instead of retiring them after postflight |
+| `UPDATE_SYSTEM` | (unset) | Linux only: `1` runs apt `full-upgrade`, dependency repair and `autoremove --purge` (each previewed), `systemctl daemon-reload`, `update-grub` and `update-initramfs -u` where installed, snap and Flatpak refreshes, and uv updates, then reports pending firmware updates from `fwupdmgr` |
+| `UPDATE_FIRMWARE` | (unset) | With `UPDATE_SYSTEM=1`, `1` also applies firmware updates. Applying them changes the measured boot chain, so a TPM-sealed disk key asks for its recovery key at the next boot |
 | `CONFIG_ADOPT` | (unset) | `all` or a colon-separated path/basename list makes the repository's configuration win, backup first; see [Making the repository's configuration win](#making-the-repositorys-configuration-win) |
 | `REPO_ARCHIVE_URL` | GitHub `main` archive | Source archive used for the temporary `curl\|bash` payload |
 | `REPO_URL` | (unset) | Optional git repository override; requires `git` before bootstrap |
@@ -596,8 +619,8 @@ running `ds` again restores the screen and reattaches. `zmx` does not provide ta
 tmux package and its known managed config once `zmx` is installed; it preserves a user-edited config. Linux keeps the
 package when its removal would also remove reverse dependencies such as `ubuntu-server`, or when the package is
 explicitly held. `ds` is still verified to use `zmx`. If tmux still has live sessions, setup leaves its package
-installed, finishes the rest of the run, and postflight reports the retained package until its owner exits the sessions
-and reruns setup.
+installed and postflight fails, which stops the run before agent synchronization, until its owner exits the sessions and
+reruns setup.
 
 A TUI killed by a signal never sends the disables for what it turned on, so a killed `claude` or `opencode` would leave
 the terminal on the alternate screen with mouse reporting, focus events and the kitty keyboard flags still set.
@@ -767,9 +790,8 @@ servers, plugins, and project-scoped choices. Missing or unreadable manifests st
 
 ### Core, profiles, and your own rows
 
-Every host gets the core in `manifests/`: skills for the tools setup installs, skill and MCP authoring, office
-documents, browser checks, documentation servers for the cloud CLIs, and the two browser MCP servers. Rows are read in
-three layers, in this order:
+Every host gets the core in `manifests/`, which provides general CLI skills, cloud documentation servers, and the two
+browser MCP servers. The synchronizer reads rows in this order:
 
 1. `manifests/{skills,mcp,plugins}.tsv`, the core.
 2. `manifests/profiles/<name>/`, for each selected profile. A profile holds any of the three files.
@@ -783,9 +805,9 @@ profile, or a skill, server, or plugin declared in two layers, stops the run bef
 | Profile | Contents |
 |---|---|
 | `macos` | `apple-container-amd64` |
-| `ai-agents` | Pydantic, LlamaIndex, CopilotKit, Temporal, Qdrant, LiveKit, TypeSafe, and assistant-ui skills; Temporal, LlamaIndex, CopilotKit, and LiveKit documentation servers |
-| `web` | Vercel, Next.js, shadcn/ui, modern web guidance, and Cloudflare skills; the Next.js DevTools server |
-| `mcp-dev` | Anthropic's `build-mcp-server`, `build-mcp-app`, and `build-mcpb`; the MCP Apps skills from `modelcontextprotocol/ext-apps` |
+| `ai-agents` | Temporal, LlamaIndex, CopilotKit, and LiveKit documentation servers |
+| `web` | `next-dev-loop`, `shadcn`, and `modern-web-guidance`; the Next.js DevTools server |
+| `mcp-dev` | `build-mcp-server`, `build-mcp-app`, and `build-mcpb` |
 
 ```bash
 mkdir -p ~/.config/workspace-setup/agents
@@ -838,20 +860,34 @@ shared file is reported.
 
 ### Skills
 
-Skill sources use `owner/repo` or `owner/repo/path/to/skills`. `whole` mode with `*` follows a complete collection;
-`select` mode lists comma-separated skill names from their `SKILL.md` frontmatter. Discover names with
-`npx skills add <source> -l`.
+The core installs `workspace-tools`, GitHub CLI's `gh`, and Astral's `uv` and `ruff`. Shipped manifests select named
+skills from this repo and upstream maintainers. Run `npx skills add <source> --skill <name>` from the project that uses
+a stack-specific skill. For skills you use across projects, add rows to `~/.config/workspace-setup/agents/skills.tsv`.
+Use community skills when first-party resources leave a gap.
 
-The core selections teach GitHub CLI, uv, Ruff, Bun, fd, ripgrep, fzf, RTK, jq, yq, Pandoc, ShellCheck, Docker and
-Compose, Google Cloud CLI, AWS sign-in, the Cloudflare `cf` CLI, and agent-browser. Anthropic's `skill-creator`,
-`mcp-builder`, `webapp-testing`, `docx`, `pdf`, `pptx`, and `xlsx` skills and Vercel's `find-skills` complete it. Run
-`bash setup.sh agents --only skills` to sync them on an existing host.
+Skill sources use `owner/repo` or `owner/repo/path/to/skills`. Discover skill names with `npx skills add <source> -l`.
+In `select` mode, list comma-separated names from the `SKILL.md` frontmatter. Personal rows can also use `whole` mode
+with `*` to follow a collection. For example, these tab-separated personal rows opt into Cloudflare Terraform and
+Anthropic's document workflows.
 
-The skills CLI owns the shared payloads and lock. An ordinary run installs missing sources or payloads; `--update`
-refreshes declared collections and discovers newly added upstream skills. It does not refresh unrelated sources.
-`--prune-skills` removes fetched skills outside declared selections and source paths from the shared store and cleans up
-its mirror links. The skills CLI updates the lock. Mirroring and pruning leave manually copied skills outside that lock
-alone, including existing links that resolve to those skills.
+```tsv
+mssaleh/workspace-setup/dotfiles/agents/skills	cloudflare-terraform	select
+anthropics/skills	docx,pdf,pptx,xlsx	select
+```
+
+Run `bash setup.sh agents --only skills` to sync the selections. The skills CLI owns the shared payloads and lock. An
+ordinary run installs missing skills, and fetches a declared skill again when the lock records it from another source,
+as after you switch publishers. Use `--update` to refresh declared skills and discover additions to any declared whole
+collection. The skills CLI records a moved GitHub repository under its new name; the run then names the row to change.
+
+An ordinary run keeps previously fetched skills. After recording any skills you want to keep in your personal manifest,
+preview pruning with `bash setup.sh agents --only skills --dry-run --prune-skills`. The prune removes lock-managed
+skills outside the active manifests, including skills added separately through the skills CLI, then their mirror links
+and the links to them in the Copilot, OpenCode, and Antigravity skill directories. A skill the skills CLI keeps is
+reported. Manually copied skills outside the lock and their links are preserved.
+
+A store skill that is a link to a working copy is served as it is: the mirrors link to it, and a fetch of that name puts
+the link back.
 
 A declared skill that is in the store but not in the lock, such as a copy made by hand, is adopted: the skills CLI
 replaces the directory and records it in the lock. The previous copy is saved under `~/.agents/superseded/` first and
@@ -946,9 +982,9 @@ configuration needs separate editing.
 | `SKILLS_CLI_VERSION` | `latest`, skills CLI release selector |
 
 Provisioning and synchronization resolve agent locations through `lib/agents/paths.sh`. The skills CLI writes its native
-store and lock paths; when another path is selected, synchronization creates aliases. Existing native state moves only
-to an absent destination. Distinct populated locations report a conflict without merging or deleting content. Dry runs
-report these operations.
+store and lock paths; when another path is selected, synchronization creates aliases, the lock's once the skills CLI has
+written one. Existing native state moves only to an absent destination. Distinct populated locations report a conflict
+without merging or deleting content. Dry runs report these operations.
 
 Agent-only dependencies are Bash 3.2+, coreutils, POSIX `awk`, `sed`, `npx`, Claude Code, Codex, and OpenCode. The
 skills CLI requires [Node.js 22.20+](https://github.com/vercel-labs/skills#install-a-skill), which the declared Node 26
@@ -961,16 +997,18 @@ The script installs or narrowly merges permission rules for direct package-manag
 
 | Agent | Config file | Blocked commands |
 |---|---|---|
-| Claude Code | `~/.claude/settings.json` → `permissions.deny` | `brew install/uninstall/upgrade/tap/services/… *`, `apt install/remove/upgrade/… *`, `snap install/remove/refresh *`, and `pkill *` |
-| Codex | `~/.codex/rules/default.rules` → `prefix_rule()` | same (Starlark rules, `decision="forbidden"`) |
-| OpenCode | `~/.config/opencode/opencode.jsonc` | Direct package-manager commands use deny rules in legacy `permission.bash` or the ordered V2 `permissions` array. [OpenCode permissions](https://opencode.ai/docs/permissions/) |
-| GitHub Copilot CLI | `~/.copilot/hooks/workspace-setup-guardrails.json` and its `.sh` | same, as a user `preToolUse` hook that answers `deny`; Copilot takes `permissions.deny` only from organization policy (`copilot help permissions`) |
-| Antigravity | `~/.gemini/antigravity-cli/settings.json` → `permissions.deny` | same, as `command(<prefix>)` deny rules. [Antigravity permissions](https://antigravity.google/docs/permissions) |
+| Claude Code | `~/.claude/settings.json` → `permissions.deny` | `brew install/uninstall/upgrade/tap/services/… *`, `apt install/remove/upgrade/… *`, `snap install/remove/refresh *`, and, for Claude only, `pkill *` |
+| Codex | `~/.codex/rules/default.rules` → `prefix_rule()` | the package-manager commands (Starlark rules, `decision="forbidden"`) |
+| OpenCode | `~/.config/opencode/opencode.jsonc` | the package-manager commands, as deny rules in legacy `permission.bash` or the ordered V2 `permissions` array; a rule you set for one of these commands is kept. [OpenCode permissions](https://opencode.ai/docs/permissions/) |
+| GitHub Copilot CLI | `~/.copilot/hooks/workspace-setup-guardrails.json` and its `.sh` | the package-manager commands, as a user `preToolUse` hook that answers `deny`; Copilot takes `permissions.deny` only from organization policy (`copilot help permissions`) |
+| Antigravity | `~/.gemini/antigravity-cli/settings.json` → `permissions.deny` | the package-manager commands, as `command(<prefix>)` deny rules. [Antigravity permissions](https://antigravity.google/docs/permissions) |
 
 Read-only commands (`brew list`, `apt show`, `snap list`, etc.) are not blocked. These are prefix rules that stop
-accidental package changes, not a boundary: `sudo apt-get install`, options before the subcommand (`apt-get -y install`)
-and environment-prefixed commands do not match them. The Copilot hook needs `jq` and lets a command through when `jq` is
-missing, because Copilot denies every call whose hook fails.
+accidental package changes, not a boundary: `sudo apt-get install` and options before the subcommand
+(`apt-get -y install`) do not match them, and outside Claude Code neither do environment-prefixed commands. Claude Code
+matches a deny rule past leading variable assignments and wrappers such as `timeout` and `nohup`
+([permissions](https://code.claude.com/docs/en/permissions)). The Copilot hook needs `jq` and lets a command through
+when `jq` is missing, because Copilot denies every call whose hook fails.
 
 Codex's `workspace-write` sandbox makes everything outside the project and `/tmp` read-only, so `docker buildx build`
 fails to record builder activity in its state directory. When the `docker` CLI is installed, host setup adds that
@@ -1010,27 +1048,23 @@ because Claude Code runs hook commands with `sh -c`.
 
 ## Bundled agent skills
 
-This repository publishes three skills in `dotfiles/agents/skills/`. The core skills manifest installs `workspace-tools`
-and `cloudflare-terraform` from this repository through the skills CLI, and the `macos` profile installs
-`apple-container-amd64`, so all three live in the shared store and reach every agent like any other skill. The skills
-CLI fetches them from this repository's `main` branch on GitHub, not from a local checkout, so an edited skill reaches a
-host after it is pushed and `bash setup.sh agents --only skills --update` runs there. Host setup removes the copies
-earlier versions placed in each agent's directory when every file is a shipped version, and reports edited copies.
+This repository publishes three skills in `dotfiles/agents/skills/`. The skills CLI fetches selected skills from this
+repository's `main` branch on GitHub into the shared store. An edited skill reaches a host after publication and
+`bash setup.sh agents --only skills --update`. Host setup removes known legacy copies of `workspace-tools` and
+`apple-container-amd64` from per-agent directories and reports edited copies.
 
 | Skill | When |
 |---|---|
-| `workspace-tools` | Both platforms |
-| `cloudflare-terraform` | Both platforms |
+| `workspace-tools` | Core on both platforms |
+| `cloudflare-terraform` | Opt in through the personal skills manifest |
 | `apple-container-amd64` | macOS, unless `SKIP_CONTAINER=1` |
 
 `workspace-tools` highlights tools for search, diffs, documents, browsers, and terminal workflows with one example per
 command, and how to run `sudo` in a new kitty window when the agent's session has no terminal. `cloudflare-terraform`
 covers account API tokens minted with `cf`, including the OAuth scopes token creation requires, token storage in
 `~/.config/shell/env.d/`, one Terraform provider per Cloudflare account, read-only verification, and importing existing
-DNS records. HashiCorp's `terraform-style-guide`, `terraform-search-import`, `terraform-test` and `refactor-module`
-skills come from the core manifest. `apple-container-amd64` describes Apple's `container` CLI, Rosetta-translated
-`linux/amd64` builds, native builder sizing, current build-context handling, and the optional third-party
-`container-compose` workflow.
+DNS records. `apple-container-amd64` describes Apple's `container` CLI, Rosetta-translated `linux/amd64` builds, native
+builder sizing, current build-context handling, and the optional third-party `container-compose` workflow.
 
 The baseline preserves Apple's CPU and memory defaults. The bundled `scripts/optimize-builder.sh CPUS MEMORY` delegates
 explicit resource choices to Container's native builder reconciliation and preserves the configuration file. Changing
@@ -1052,12 +1086,12 @@ The script detects the OS and adapts:
 | Nerd Font | brew cask (`JetBrainsMono Nerd Font`) | Current [Nerd Fonts release](https://github.com/ryanoasis/nerd-fonts/releases/latest) → `~/.local/share/fonts` (`JetBrainsMono Nerd Font Mono` variant with single-width icons for TUI alignment) |
 | Kitty | [Vendor installer](https://sw.kovidgoyal.net/kitty/binary/) with stable release checks on reruns, or Homebrew for an existing cask | Vendor installer to `~/.local/kitty.app`, with stable release checks on reruns and user-local desktop integration |
 | Maccy clipboard manager | [Vendor release](https://github.com/p0deje/Maccy/releases/latest) when absent; existing app preserved | skipped (Linux has its own clipboard managers) |
-| LibreOffice | Vendor stable DMG when absent; existing app preserved | Preserves an installed official versioned DEB bundle, Snap, or Flatpak. Otherwise uses `ppa:libreoffice/ppa`; skip with `SKIP_LIBREOFFICE=1` |
+| LibreOffice | Vendor stable DMG when absent; existing app preserved | Preserves an installed official versioned DEB bundle, Snap, or Flatpak. Otherwise uses `ppa:libreoffice/ppa`, or Ubuntu's package when the PPA cannot be added; skip with `SKIP_LIBREOFFICE=1` |
 | Claude Desktop | Vendor download when absent, with `INSTALL_CLAUDE_DESKTOP=1` | Official Anthropic apt repo; skip with `SKIP_CLAUDE_DESKTOP=1` |
 | OpenAI desktop apps | [OpenAI's app download](https://learn.chatgpt.com/docs/app) when absent, with `INSTALL_CHATGPT_APP=1` | OpenAI's apt repo, bootstrapped by its published package; skip with `SKIP_CODEX_APP=1`. Separate from the Codex CLI |
 | CMake | Homebrew `cmake` | Kitware's own archive (`apt.kitware.com`) when it publishes a 26.04 suite, with a verified key fingerprint and `kitware-archive-keyring` for key rotation. Otherwise uses Ubuntu's package |
 | Ninja | Homebrew `ninja` | `ninja-build` from the distribution; Ninja publishes no apt repository |
-| Git | Homebrew `git` | `ppa:git-core/ppa`, the PPA git-scm.com names for the current stable Git |
+| Git | Homebrew `git` | `ppa:git-core/ppa`, the PPA git-scm.com names for the current stable Git; when the PPA cannot be added, setup reports it and uses Ubuntu's package |
 | GitHub CLI | Homebrew `gh` | GitHub's own archive (`cli.github.com`), every key in the downloaded keyring checked against the declared fingerprints. The vendor archive supplies current stable releases |
 | AWS CLI v2 (`aws`) | [AWS's installer](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) with signature verification, user-local payload and launchers; checks updates on reruns | Same installer; restores missing launchers on reruns |
 | Google Cloud CLI (`gcloud`) | [Google's SDK archive](https://docs.cloud.google.com/sdk/docs/install-sdk#mac) under `~/.local/share/google-cloud-sdk`; `gcloud components update --quiet` on reruns | Google's official apt archive. An apt preference excludes Google's `kubectl` so the Kubernetes stable archive retains ownership |
@@ -1097,7 +1131,7 @@ The script detects the OS and adapts:
 | Host-local environment | ordinary, non-symlink `~/.config/shell/env.d/*.sh` files sourced by `~/.bashrc` (before its interactivity gate), `~/.zshenv` and `~/.profile` | same directory, same permissions; `~/.bashrc` and `~/.profile` only, there being no zsh |
 | Generated completions | Bash + Zsh for Codex, rustup, cargo, opencode, Container, and Container Compose; Homebrew external-command completions linked and zsh paths checked with `compaudit` | unchanged: the existing himalaya Bash lazy loader remains the only generated completion path |
 | himalaya completion | brew's generated completion files are unusable (himalaya ≥ 2.0 writes its scripts to files and prints a status line; the formula captures stdout, so every upgrade ships a one-line syntax error). `~/.bashrc` keeps the broken compat file from being sourced (`BASH_COMPLETION_COMPAT_IGNORE`), and lazy loaders — `~/.local/share/bash-completion/completions/himalaya` for bash, a `_himalaya` stub on fpath for zsh — regenerate the real script from the installed binary on first Tab | the upstream artifact ships no completion at all; the same bash lazy loader provides it |
-| Update policy | normal reruns refresh metadata and update declared CLI providers; desktop updates belong to their apps; Container waits for a stopped runtime; cleanup remains manual | normal reruns update declared packages and tools; `UPDATE_SYSTEM=1` additionally runs the full apt/snap/flatpak/uv path |
+| Update policy | normal reruns refresh metadata and update declared CLI providers; desktop updates belong to their apps; Container waits for a stopped runtime; cleanup remains manual | normal reruns update declared packages and tools; `UPDATE_SYSTEM=1` additionally runs the system update path described under `UPDATE_SYSTEM` |
 
 ## Working on this repo
 
@@ -1158,12 +1192,14 @@ through apt. Yazi updates through its signed apt repository with the other Ubunt
 
 On Ubuntu x86-64 below the v3 CPU level, a verified RTK, GoDaddy CLI, or Apex release that fails its version probe with
 an illegal instruction or an ELF loader error is built from the same release tag for baseline x86-64. RTK's compatible
-build uses the upstream Debian package metadata. Setup can replace an incompatible older Apex binary after matching it
-to its published release. The current executable stays in place until its replacement runs.
+build uses the upstream Debian package metadata. Apex's build installs `libyaml-dev` when it is missing and removes it
+afterwards. Setup can replace an incompatible older Apex binary after matching it to its published release. The current
+executable stays in place until its replacement runs.
 
 Rust uses `rustup update stable` on reruns, preserving other toolchains and the selected default. Setup uses
-`uv tool install --upgrade` with the declared requirements, including MarkItDown's extras. It uses npm's registry
-`latest` tag for npm itself and native npm updates for declared global packages.
+`uv tool install --upgrade --python 3.14` with the declared requirements, including MarkItDown's extras; a tool
+environment on another interpreter is rebuilt on 3.14. It uses npm's registry `latest` tag for npm itself and native npm
+updates for declared global packages.
 
 Workstation runs update Kitty through its installed provider. For a vendor bundle, setup reads the publisher's stable
 version and verifies the staged `kitty` and `kitten` before replacing the bundle used by subsequent launches. On macOS,
@@ -1244,14 +1280,14 @@ workspace-setup/
 │   ├── copilot/hooks/             # preToolUse hook with the same denylist
 │   ├── gemini/antigravity-cli/settings.json # Antigravity command deny rules
 │   ├── agents/instructions.md     # starting instructions for users who have none
-│   ├── agents/skills/             # skills this repo publishes; manifests install them
+│   ├── agents/skills/             # skills this repo publishes through the skills CLI
 │   │   ├── apple-container-amd64/ # SKILL.md + scripts/optimize-builder.sh
 │   │   ├── cloudflare-terraform/  # Cloudflare tokens and DNS with Terraform
 │   │   └── workspace-tools/       # CLI and TUI quick reference
 │   └── config/                    # kitty/, bat/, yazi/, gh/, opencode/, container/
 │       ├── environment.d/         # Linux OpenSSH-agent environment
 │       ├── shell/README           # host-local snippets and the managed PATH hook
-│       ├── kitty/kitty.conf       # platform-neutral base; ends in `include platform.conf`
+│       ├── kitty/kitty.conf       # platform-neutral base; includes `platform.conf`
 │       ├── kitty/platform-macos.conf  # → ~/.config/kitty/platform.conf on macOS
 │       ├── kitty/platform-linux.conf  # → ~/.config/kitty/platform.conf on Linux
 │       └── container/config.toml # stable build/registry defaults; no resource override
@@ -1326,9 +1362,9 @@ provisioning, desktop behavior, or remote service authentication.
 
 Results under the system temporary directory include image identity, CLI versions, isolation settings, logs, and
 configuration snapshots. Checks cover dry runs, native readback, reruns, updates, damaged state, preservation of user
-additions, host policy preservation, pruning, aliases, and relocation. Cleanup removes the test container, home volume,
-and source snapshot; the toolchain image remains available for repeat runs. The integration job invokes the same
-`tests/run.sh --only agents` regression entry point used locally.
+additions, host policy preservation, pruning, personal whole collections, aliases, and relocation, including to a fresh
+home. Cleanup removes the test container, home volume, and source snapshot; the toolchain image remains available for
+repeat runs. The integration job invokes the same `tests/run.sh --only agents` regression entry point used locally.
 
 The host container runner installs actual distribution packages and publisher artifacts as an ordinary user with sudo
 inside the container. It mounts only a read-only source snapshot and forwards `UV_CONCURRENT_DOWNLOADS` when supplied

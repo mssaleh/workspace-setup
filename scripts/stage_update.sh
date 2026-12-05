@@ -24,8 +24,9 @@ stage_update() {
   sudo "${APT_ENV[@]}" "$PKGMGR" full-upgrade -y \
     || { warn "full-upgrade failed — resolve it before continuing"; return 1; }
 
-  # -f repairs a half-configured dependency tree. Without -y it prompts, which
-  # in an unattended run is a hang rather than a failure.
+  # -f repairs a half-configured dependency tree, which can remove packages.
+  # Without -y it prompts, which in an unattended run is a hang, not a failure.
+  apt_report_removals install 'they go to repair the dependency tree' -f || return 1
   sudo "${APT_ENV[@]}" "$PKGMGR" install -f -y || { warn "apt install -f reported a problem"; return 1; }
 
   apt_report_removals autoremove \
@@ -137,9 +138,9 @@ stage_update() {
             | grep -q systemd-tpm2; then
         warn "  this host has a TPM-sealed LUKS key: applying firmware will change PCR 7"
         warn "  and the next boot will ask for the recovery key. Confirm it is escrowed,"
-        warn "  then run: sudo UPDATE_FIRMWARE=1 …  and re-seal afterwards"
+        warn "  then run: UPDATE_SYSTEM=1 UPDATE_FIRMWARE=1 bash setup.sh host, and re-seal afterwards"
       else
-        warn "  apply with: UPDATE_FIRMWARE=1 bash setup.sh"
+        warn "  apply with: UPDATE_SYSTEM=1 UPDATE_FIRMWARE=1 bash setup.sh host"
       fi
     elif [[ "$fw_pending" == 0 ]] && ((refresh_status == 0 || refresh_status == 2)); then
       ok "firmware is current"

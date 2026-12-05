@@ -92,13 +92,13 @@ opencode() {
 . "$TEST_ROOT/scripts/stage_macos_postflight.sh"
 
 stage_completions >/dev/null
-[[ -f "$BREW_COMPLETION_STATE" ]]
-[[ "$(wc -l < "$BREW_CALLS" | tr -d ' ')" == 1 ]]
+[[ -f "$BREW_COMPLETION_STATE" ]] || exit 1
+[[ "$(wc -l < "$BREW_CALLS" | tr -d ' ')" == 1 ]] || exit 1
 
 for command_name in codex rustup cargo opencode container container-compose; do
   bash_file="$HOME/.local/share/bash-completion/completions/$command_name"
   zsh_file="$HOME/.local/share/zsh/site-functions/_$command_name"
-  [[ -f "$bash_file" && -f "$zsh_file" ]]
+  [[ -f "$bash_file" && -f "$zsh_file" ]] || exit 1
   /bin/bash -n "$bash_file"
   /bin/zsh -n "$zsh_file"
   /bin/bash --noprofile --norc -c '. "$1"; complete -p "$2"' bash "$bash_file" "$command_name" >/dev/null
@@ -116,8 +116,8 @@ grep -Fxq '    compdef _application container-compose' \
 # Linking and generated files are no-ops on the second run.
 first_hash=$(config_sha256 "$HOME/.local/share/zsh/site-functions/_codex")
 stage_completions >/dev/null
-[[ "$(wc -l < "$BREW_CALLS" | tr -d ' ')" == 1 ]]
-[[ "$(config_sha256 "$HOME/.local/share/zsh/site-functions/_codex")" == "$first_hash" ]]
+[[ "$(wc -l < "$BREW_CALLS" | tr -d ' ')" == 1 ]] || exit 1
+[[ "$(config_sha256 "$HOME/.local/share/zsh/site-functions/_codex")" == "$first_hash" ]] || exit 1
 
 # mkdir -p takes its mode from the caller's umask, so under umask 002 the stage
 # would create exactly the tree its own compaudit check then rejects. zsh
@@ -127,7 +127,7 @@ stage_completions >/dev/null
 /bin/zsh -dfc '
   fpath=("$1" $fpath)
   autoload -Uz compaudit
-  [[ -z "$(compaudit 2>/dev/null)" ]]
+  [[ -z "$(compaudit 2>/dev/null)" ]] || exit 1
 ' zsh "$HOME/.local/share/zsh/site-functions" || {
   printf 'FAIL: generated completion directories stayed writable beyond their owner\n' >&2
   exit 1
@@ -146,15 +146,15 @@ chmod 755 "$HOME/.local/share/zsh/site-functions"
 printf '# user completion\n' > "$HOME/.local/share/zsh/site-functions/_codex"
 GENERATED_COMPLETION_CONFLICTS=0
 stage_completions >/dev/null 2>&1
-[[ "$(cat "$HOME/.local/share/zsh/site-functions/_codex")" == '# user completion' ]]
-[[ "$GENERATED_COMPLETION_CONFLICTS" == 1 ]]
+[[ "$(cat "$HOME/.local/share/zsh/site-functions/_codex")" == '# user completion' ]] || exit 1
+[[ "$GENERATED_COMPLETION_CONFLICTS" == 1 ]] || exit 1
 # CONFIG_ADOPT replaces it with the generated file and keeps a copy that zsh,
 # which loads every `_*` file on fpath, does not load.
 GENERATED_COMPLETION_CONFLICTS=0
 CONFIG_ADOPT=all stage_completions >/dev/null 2>&1
 completion_is_setup_owned "$HOME/.local/share/zsh/site-functions/_codex"
-[[ "$(cat "$HOME/.local/share/zsh/site-functions/._codex".superseded.*)" == '# user completion' ]]
-[[ "$GENERATED_COMPLETION_CONFLICTS" == 0 ]]
+[[ "$(cat "$HOME/.local/share/zsh/site-functions/._codex".superseded.*)" == '# user completion' ]] || exit 1
+[[ "$GENERATED_COMPLETION_CONFLICTS" == 0 ]] || exit 1
 rm "$HOME/.local/share/zsh/site-functions/._codex".superseded.*
 
 # Restore the generated file, then exercise the same registration checks the
@@ -166,6 +166,6 @@ POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 printf '_himalaya() { COMPREPLY=(help); }\ncomplete -F _himalaya himalaya\n' \
   > "$HOME/.local/share/bash-completion/completions/himalaya"
 postflight_macos_completions >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 
 printf 'generated completion tests: ok\n'

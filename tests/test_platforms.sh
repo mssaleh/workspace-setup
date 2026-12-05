@@ -13,7 +13,7 @@ sw_vers() { printf '%s\n' "$fixture_macos"; }
 
 printf 'ID=ubuntu\nVERSION_ID=26.04\nVERSION="26.04.1 LTS"\n' > "$scratch/os-release"
 detect_os "$scratch/os-release"
-[[ "$OS_KIND" == linux && "$DISTRO" == ubuntu ]]
+[[ "$OS_KIND" == linux && "$DISTRO" == ubuntu ]] || exit 1
 for release in 'ubuntu 22.04' 'ubuntu 24.04' 'ubuntu 26.10' 'debian 13' 'fedora 44'; do
   read -r fixture_id fixture_version <<< "$release"
   printf 'ID=%s\nVERSION_ID=%s\n' "$fixture_id" "$fixture_version" > "$scratch/os-release"
@@ -51,5 +51,5 @@ done
 if env HOME="$scratch/home" REPO_DIR="$repo" PATH="$scratch/bin:$PATH" \
     bash "$repo/scripts/sync_agents.sh" --dry-run > "$scratch/rejected" 2>&1; then exit 1; fi
 grep -Fq 'Unsupported macOS version: 26.6' "$scratch/rejected"
-[[ -z "$(find "$scratch/home" -mindepth 1 -print)" ]]
+[[ -z "$(find "$scratch/home" -mindepth 1 -print)" ]] || exit 1
 printf 'supported platform tests: ok\n'

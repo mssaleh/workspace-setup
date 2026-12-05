@@ -51,6 +51,16 @@ agent_mcp_invalidate
 out=$(mcp_report_undeclared 2>&1)
 assert_contains "reports the undeclared server" "$out" "codex: 'node_repl' configured but not declared"
 assert_contains "node_repl survives" "$(agent_mcp_names codex)" "node_repl"
+# What a Codex plugin or the Codex desktop app supplies is not user configuration.
+sandbox_set_mcp codex app_tools stdio "$CODEX_HOME/plugins/cache/openai-bundled/app-tools/1/launch"
+sandbox_set_mcp codex app_repl stdio /usr/lib/chatgpt/resources/cua_node/bin/node_repl
+sandbox_set_mcp codex mac_use stdio /Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl
+agent_mcp_invalidate
+out=$(mcp_report_undeclared 2>&1)
+assert_absent "a plugin's server is not reported" "$out" "'app_tools'"
+assert_absent "a Linux desktop app's server is not reported" "$out" "'app_repl'"
+assert_absent "a macOS app bundle's server is not reported" "$out" "'mac_use'"
+assert_contains "the user's own still is" "$out" "codex: 'node_repl' configured but not declared"
 
 # --- the name-collision defect this repo exists to prevent ---
 # A server that kept its name while its target was overwritten must be repaired,
@@ -357,6 +367,17 @@ agent_mcp_invalidate
 out=$(verify_mcp 2>&1)
 assert_absent "agy re-enables the server" "$out" "✗"
 
+# agy escapes & < > in its JSON; the address it holds is still the declared one.
+printf 'query\thttp\thttps://query.example/mcp?a=1&b=<2>\tantigravity\n' > "$MANIFEST_DIR/mcp.tsv"
+agent_mcp_invalidate
+mcp_converge >/dev/null 2>&1
+assert_contains "agy's file holds the escaped address" "$(cat "$HOME/.gemini/config/mcp_config.json")" 'a=1\u0026b=\u003c2\u003e'
+agent_mcp_invalidate
+out=$( { mcp_converge; verify_mcp; } 2>&1)
+assert_eq "an escaped address converges" "$(grep -c '^~' <<< "$out")" "0"
+assert_absent "and verifies" "$out" "✗"
+
+printf 'every\thttp\thttps://every.example/mcp\t*\n' > "$MANIFEST_DIR/mcp.tsv"
 printf 'legacy\tsse\thttps://legacy.example/sse\t*\n' >> "$MANIFEST_DIR/mcp.tsv"
 agent_mcp_invalidate
 out=$(mcp_converge 2>&1)

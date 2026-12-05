@@ -91,7 +91,9 @@ stage_toolchains() {
       continue
     fi
     info "ensuring $tool is current (uv tool)…"
-    "$HOME/.local/bin/uv" tool install --upgrade "$tool" \
+    # Without --python, uv.toml's managed preference can select another
+    # interpreter. A different request rebuilds the tool environment (uv 0.13).
+    "$HOME/.local/bin/uv" tool install --upgrade --python "$PYTHON_MINOR" "$tool" \
       || { warn "uv tool install $tool failed"; return 1; }
   done
 

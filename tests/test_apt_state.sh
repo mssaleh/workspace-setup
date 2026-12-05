@@ -38,7 +38,7 @@ apt-cache() { printf '  Candidate: 1.0\n'; }
 apt_report_removals() { printf '%s\n' "$*" > "$db/simulation"; }
 apt_install_packages() { printf '%s\n' "$*" > "$db/transaction"; }
 apt_install_candidate fixture
-[[ "$(cat "$db/transaction")" == fixture ]]
+[[ "$(cat "$db/transaction")" == fixture ]] || exit 1
 
 set_status 'install ok installed'
 archive=https://vendor.example.invalid/packages
@@ -51,7 +51,7 @@ apt-cache() {
 : > "$db/transaction"
 : > "$db/simulation"
 apt_install_candidate fixture Fixture "$archive"
-[[ "$(cat "$db/transaction")" == fixture=2.0 && "$(cat "$db/simulation")" == 'install  fixture=2.0' ]]
+[[ "$(cat "$db/transaction")" == fixture=2.0 && "$(cat "$db/simulation")" == 'install  fixture=2.0' ]] || exit 1
 
 mkdir -p "$db/bin" "$db/info"
 printf '#!/bin/sh\nexit 0\n' > "$db/bin/fixture"
@@ -59,20 +59,29 @@ chmod +x "$db/bin/fixture"
 printf '%s\n' "$db/bin/fixture" > "$db/info/fixture.list"
 export PATH="$db/bin:$PATH"
 apt-cache() { printf 'fixture | 1.0 | %s stable/main amd64 Packages\n' "$archive"; }
-[[ "$(vendor_command_state fixture fixture "$archive")" == managed ]]
-[[ "$(vendor_command_state fixture fixture "$archive/")" == managed ]]
-[[ "$(vendor_command_state fixture fixture https://other.example.invalid)" == foreign ]]
+[[ "$(vendor_command_state fixture fixture "$archive")" == managed ]] || exit 1
+[[ "$(vendor_command_state fixture fixture "$archive/")" == managed ]] || exit 1
+[[ "$(vendor_command_state fixture fixture https://other.example.invalid)" == foreign ]] || exit 1
 printf 'fixture | 2.0 | %s stable/main amd64 Packages\n' "$archive" > "$db/policy"
 apt-cache() { cat "$db/policy"; }
-[[ "$(vendor_command_state fixture fixture "$archive")" == foreign ]]
+[[ "$(vendor_command_state fixture fixture "$archive")" == foreign ]] || exit 1
+# The vendor archive moved on (pkgs.k8s.io indexes one minor per archive): the
+# installed version is offered nowhere, so it is still the vendor's build. One
+# another archive offers is not.
+(
+  apt_repo_is_configured() { [[ "$1" == "$archive" ]]; }
+  [[ "$(vendor_command_state fixture fixture "$archive")" == managed ]] || exit 1
+  printf 'fixture | 1.0 | https://other.example.invalid stable/main amd64 Packages\n' >> "$db/policy"
+  [[ "$(vendor_command_state fixture fixture "$archive")" == foreign ]] || exit 1
+) || { printf 'FAIL: an orphaned vendor build was misclassified\n' >&2; exit 1; }
 apt-cache() { printf 'fixture | 1.0 | %s stable/main amd64 Packages\n' "$archive"; }
 mkdir "$db/shadow"
 cp "$db/bin/fixture" "$db/shadow/fixture"
 PATH="$db/shadow:$PATH"
-[[ "$(vendor_command_state fixture fixture "$archive")" == foreign ]]
-[[ "$(vendor_command_state fixture fixture "$archive" "$db/bin/fixture")" == managed ]]
+[[ "$(vendor_command_state fixture fixture "$archive")" == foreign ]] || exit 1
+[[ "$(vendor_command_state fixture fixture "$archive" "$db/bin/fixture")" == managed ]] || exit 1
 rm "$db/shadow/fixture" "$db/bin/fixture"
-[[ "$(vendor_command_state fixture fixture "$archive")" == wanted ]]
+[[ "$(vendor_command_state fixture fixture "$archive")" == wanted ]] || exit 1
 
 # A host that installed Google Cloud's kubectl before its exclusion pin keeps
 # that epoch-versioned build with no candidate; setup moves it to pkgs.k8s.io as
@@ -126,7 +135,7 @@ if apt_gui_app_wanted code ''; then fail_application 'apt VS Code was wanted bes
 FLATPAK_APPS=''
 SNAP_APPS=libreoffice
 libreoffice_installed || fail_application 'the LibreOffice Snap was not recognised'
-[[ "$(apt_application_equivalent libreoffice)" == snap:libreoffice ]]
+[[ "$(apt_application_equivalent libreoffice)" == snap:libreoffice ]] || exit 1
 if apt_gui_app_wanted libreoffice ''; then fail_application 'apt LibreOffice was wanted beside its Snap'; fi
 SNAP_APPS=code
 if apt_gui_app_wanted code ''; then fail_application 'apt VS Code was wanted beside its Snap'; fi
@@ -194,6 +203,24 @@ apt_manifest_package_wanted nodejs || fail_application 'a Node Snap displaced th
     || fail 'a Kubernetes minor change retained the old archive'
   [[ -z "$(apt_write_repo_sources "$tmp_root/kubernetes.sources" "$KUBERNETES_APT_URI/v1.37/deb" \
     / '' '' "$KUBERNETES_KEYRING")" ]] || fail 'the current Kubernetes archive changed on rerun'
+
+  # The lines each vendor's install instructions write migrate as well.
+  mkdir -p "$tmp_root/documented"
+  printf 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.36/deb/ /\n' \
+    > "$tmp_root/documented/kubernetes.list"
+  previous=$(kubernetes_legacy_uri "$tmp_root/documented/kubernetes.list")
+  apt_write_repo_sources "$tmp_root/documented/kubernetes.sources" "$KUBERNETES_APT_URI/v1.37/deb" \
+    / '' '' "$KUBERNETES_KEYRING" "$previous" >/dev/null \
+    && [[ ! -e "$tmp_root/documented/kubernetes.list" ]] \
+    || fail "kubernetes.io's documented source did not migrate"
+  printf 'deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main\n' \
+    > "$tmp_root/documented/google-cloud-sdk.list"
+  apt_write_repo_sources "$tmp_root/documented/google-cloud-sdk.sources" "$GOOGLE_CLOUD_APT_URI" \
+    cloud-sdk main amd64 "$GOOGLE_CLOUD_KEYRING" >/dev/null \
+    && [[ ! -e "$tmp_root/documented/google-cloud-sdk.list" ]] \
+    || fail "Google Cloud's documented source did not migrate"
+  grep -Fxq 'Architectures: amd64' "$tmp_root/documented/google-cloud-sdk.sources" \
+    || fail 'the migrated Google Cloud source lost its architecture'
 
   printf 'deb https://custom.invalid/ stable main\n' > "$vendor_dir/custom.list"
   if apt_write_repo_sources "$vendor_dir/custom.sources" https://vendor.invalid/ stable main '' /usr/share/keyrings/vendor.gpg >/dev/null 2>&1; then

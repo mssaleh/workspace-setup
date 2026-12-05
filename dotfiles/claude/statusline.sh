@@ -38,7 +38,7 @@ __git_dirty() {
   local cwd
   cwd="$(__cwd)"
   if [ -n "$cwd" ] && command -v git >/dev/null 2>&1 \
-    && [ -n "$(git -C "$cwd" status --porcelain 2>/dev/null)" ]; then
+    && [ -n "$(git --no-optional-locks -C "$cwd" status --porcelain 2>/dev/null)" ]; then
     printf '1'
   else
     printf '0'

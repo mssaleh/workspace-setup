@@ -48,8 +48,8 @@ case "\$1 \$2" in
   "--version "*) printf 'uv 0.1.0 (x86_64-unknown-linux-gnu)\\n' ;;
   "tool list") printf 'markitdown v0.1.0\\ncustom-tool v1.0.0\\n' ;;
   "tool install")
-    test "\$3" = --upgrade || exit 8
-    printf '%s\\n' "\$4" >> "$TEST_TMP/uv-tool-calls"
+    test "\$3 \$4" = '--upgrade --python' || exit 8
+    printf '%s %s\\n' "\$5" "\$6" >> "$TEST_TMP/uv-tool-calls"
     test ! -e "$TEST_TMP/fail-uv-tool-update" ;;
 esac
 EOF
@@ -78,8 +78,8 @@ upstream_latest_version() { printf '%s\n' "$STUB_UV_RELEASE"; }
 
 stage_toolchains
 [[ ! -e "$TEST_TMP/uv-self-update" ]] || { printf 'FAIL: a current uv was updated\n' >&2; exit 1; }
-[[ "$(cat "$TEST_TMP/rust-calls")" == 'update stable' ]]
-[[ "$(cat "$TEST_TMP/uv-tool-calls")" == $'markitdown[all]\nazure-cli' ]]
+[[ "$(cat "$TEST_TMP/rust-calls")" == 'update stable' ]] || exit 1
+[[ "$(cat "$TEST_TMP/uv-tool-calls")" == "$PYTHON_MINOR markitdown[all]"$'\n'"$PYTHON_MINOR azure-cli" ]] || exit 1
 
 touch "$TEST_TMP/fail-rust-update"
 if stage_toolchains >/dev/null 2>&1; then
@@ -101,11 +101,11 @@ rm "$TEST_TMP/rust-toolchain"
 stage_toolchains >/dev/null
 [[ -f "$TEST_TMP/rust-toolchain" ]] || { printf 'FAIL: rustup without a compiler was not repaired\n' >&2; exit 1; }
 
-# macOS uses the same native managers and installs Ruff through uv.
+# macOS uses the same native managers and installs Ruff and pre-commit through uv.
 BREW_PREFIX="$TEST_TMP/brew"
 : > "$TEST_TMP/uv-tool-calls"
 OS_KIND=macos stage_toolchains >/dev/null
-[[ "$(cat "$TEST_TMP/uv-tool-calls")" == $'markitdown[all]\nruff' ]]
+[[ "$(cut -d' ' -f2 "$TEST_TMP/uv-tool-calls")" == $'markitdown[all]\nruff\npre-commit' ]] || exit 1
 
 # A Homebrew-linked manager must not receive a native self-update.
 mkdir -p "$BREW_PREFIX/bin"
@@ -113,7 +113,7 @@ mv "$HOME/.local/bin/uv" "$BREW_PREFIX/bin/uv"
 ln -s "$BREW_PREFIX/bin/uv" "$HOME/.local/bin/uv"
 : > "$TEST_TMP/rust-calls"
 if OS_KIND=macos stage_toolchains >/dev/null 2>&1; then exit 1; fi
-[[ ! -s "$TEST_TMP/rust-calls" && "$HOME/.local/bin/uv" -ef "$BREW_PREFIX/bin/uv" ]]
+[[ ! -s "$TEST_TMP/rust-calls" && "$HOME/.local/bin/uv" -ef "$BREW_PREFIX/bin/uv" ]] || exit 1
 rm "$HOME/.local/bin/uv"
 mv "$BREW_PREFIX/bin/uv" "$HOME/.local/bin/uv"
 
@@ -154,7 +154,7 @@ set -eu
 printf '%s install\n' "$CLI_TEST_TOOL" >> "$CLI_TEST_ROOT/native-calls"
 case "$CLI_TEST_TOOL" in
   claude)
-    [[ "$1" == stable ]]
+    [[ "$1" == stable ]] || exit 1
     target="$CLI_TEST_HOME/.local/bin/claude" ;;
   codex)
     [ "$*" = '--release latest' ]
@@ -165,15 +165,15 @@ case "$CLI_TEST_TOOL" in
     printf 'installer profile edits\n' > "$HOME/.bashrc"
     target="$CODEX_INSTALL_DIR/codex" ;;
   copilot)
-    [[ "$VERSION" == latest && "$HOME" != "$CLI_TEST_HOME" ]]
+    [[ "$VERSION" == latest && "$HOME" != "$CLI_TEST_HOME" ]] || exit 1
     printf 'installer profile edits\n' > "$HOME/.bashrc"
     target="$PREFIX/bin/copilot" ;;
   opencode)
-    [[ "$*" == --no-modify-path && -z "$VERSION" ]]
+    [[ "$*" == --no-modify-path && -z "$VERSION" ]] || exit 1
     mkdir -p "$HOME/.opencode/bin"
     target="$HOME/.opencode/bin/opencode" ;;
   agy)
-    [[ "$*" == "--dir $CLI_TEST_HOME/.local/bin" && "$HOME" != "$CLI_TEST_HOME" ]]
+    [[ "$*" == "--dir $CLI_TEST_HOME/.local/bin" && "$HOME" != "$CLI_TEST_HOME" ]] || exit 1
     printf 'installer profile edits\n' > "$HOME/.bashrc"
     target="$2/agy" ;;
 esac
@@ -203,15 +203,15 @@ reset_agents() {
 }
 reset_agents
 install_coding_agents >/dev/null
-[[ "$(cat "$TEST_TMP/native-calls")" == $'claude install\ncodex install\ncopilot install\nopencode install\nagy install' ]]
-[[ "$(cat "$HOME/.bashrc")" == 'user shell settings' ]]
-[[ -d "$CODEX_HOME/packages" && "$HOME/.local/bin/opencode" -ef "$HOME/.opencode/bin/opencode" ]]
+[[ "$(cat "$TEST_TMP/native-calls")" == $'claude install\ncodex install\ncopilot install\nopencode install\nagy install' ]] || exit 1
+[[ "$(cat "$HOME/.bashrc")" == 'user shell settings' ]] || exit 1
+[[ -d "$CODEX_HOME/packages" && "$HOME/.local/bin/opencode" -ef "$HOME/.opencode/bin/opencode" ]] || exit 1
 
 # Linux reruns use native stable update commands.
 : > "$TEST_TMP/native-calls"
 for tool in claude codex copilot opencode agy; do printf '2.2.1\n' > "$TEST_TMP/versions/$tool"; done
 install_coding_agents >/dev/null
-[[ "$(cat "$TEST_TMP/native-calls")" == $'claude install stable\ncodex install\nopencode upgrade --method curl\nagy update' ]]
+[[ "$(cat "$TEST_TMP/native-calls")" == $'claude install stable\ncodex install\nopencode upgrade --method curl\nagy update' ]] || exit 1
 
 # macOS uses the vendor tap only for OpenCode; other agents update natively.
 cp "$TEST_TMP/current/opencode" "$BREW_PREFIX/bin/opencode"
@@ -219,7 +219,7 @@ rm "$HOME/.local/bin/opencode"
 ln -s "$BREW_PREFIX/bin/opencode" "$HOME/.local/bin/opencode"
 : > "$TEST_TMP/native-calls"
 OS_KIND=macos install_coding_agents >/dev/null
-[[ "$(cat "$TEST_TMP/native-calls")" == $'claude install stable\ncodex install\nagy update' ]]
+[[ "$(cat "$TEST_TMP/native-calls")" == $'claude install stable\ncodex install\nagy update' ]] || exit 1
 
 # Do not send a native updater through a Homebrew-owned agent launcher.
 cp "$TEST_TMP/current/claude" "$BREW_PREFIX/bin/claude"
@@ -227,7 +227,7 @@ rm "$HOME/.local/bin/claude"
 ln -s "$BREW_PREFIX/bin/claude" "$HOME/.local/bin/claude"
 : > "$TEST_TMP/native-calls"
 if OS_KIND=macos install_coding_agents >/dev/null 2>&1; then exit 1; fi
-[[ ! -s "$TEST_TMP/native-calls" && "$HOME/.local/bin/claude" -ef "$BREW_PREFIX/bin/claude" ]]
+[[ ! -s "$TEST_TMP/native-calls" && "$HOME/.local/bin/claude" -ef "$BREW_PREFIX/bin/claude" ]] || exit 1
 reset_agents
 install_coding_agents >/dev/null
 
@@ -244,7 +244,7 @@ printf '1.19.5\n' > "$TEST_TMP/versions/opencode"
 : > "$TEST_TMP/native-calls"
 install_coding_agents >/dev/null
 grep -Fxq 'opencode install' "$TEST_TMP/native-calls"
-[[ "$("$HOME/.local/bin/opencode" --version)" == 'opencode v2.2.1' ]]
+[[ "$("$HOME/.local/bin/opencode" --version)" == 'opencode v2.2.1' ]] || exit 1
 
 for tool in claude codex copilot opencode agy; do
   reset_agents
@@ -274,7 +274,7 @@ CLI_TEST_FAIL_VERSION=''
 rm "$HOME/.local/bin/copilot"
 printf 'user content\n' > "$HOME/.local/bin/copilot"
 if install_coding_agents >/dev/null 2>&1; then exit 1; fi
-[[ "$(cat "$HOME/.local/bin/copilot")" == 'user content' ]]
+[[ "$(cat "$HOME/.local/bin/copilot")" == 'user content' ]] || exit 1
 
 # A host with no Chrome: agent-browser 0.45's doctor reports the failed check
 # and exits 1. Called outright, as setup.sh's stage does, so errexit applies.
@@ -288,6 +288,34 @@ esac
 EOF
 chmod +x "$HOME/.npm/packages/bin/agent-browser"
 agent_browser_ensure_browser >/dev/null
-[[ -e "$TEST_TMP/agent-browser-install" ]]
+[[ -e "$TEST_TMP/agent-browser-install" ]] || exit 1
+
+# Apex's baseline build removes the libyaml headers it installed, also when the
+# build fails, and keeps headers that were already installed.
+apex_baseline_build() (
+  local yaml_present="$1" build_status="$2"
+  PKGMGR=apt-get APT_ENV=(env)
+  git() { [[ "$1" != clone ]] || mkdir -p "${*: -1}"; }
+  cmake() {
+    [[ "$1" == --build ]] || return 0
+    ((build_status == 0)) || return 1
+    printf '#!/bin/sh\n' > "$2/apex"
+  }
+  apt_package_installed() { ((yaml_present)); }
+  apt_install_candidate() { printf 'install %s\n' "$1" >> "$TEST_TMP/apex-apt"; }
+  apt_report_removals() { :; }
+  sudo() { printf '%s\n' "$*" >> "$TEST_TMP/apex-apt"; }
+  upstream_installed_version() { printf '1.2.3\n'; }
+  rm -rf "$TEST_TMP/apex-work" "$TEST_TMP/apex-apt"
+  mkdir -p "$TEST_TMP/apex-work/build"
+  build_x86_64_baseline apex example/apex v1.2.3 "$TEST_TMP/apex-work"
+)
+apex_baseline_build 0 0 >/dev/null 2>&1
+[[ -x "$TEST_TMP/apex-work/apex" ]] || exit 1
+[[ "$(cat "$TEST_TMP/apex-apt")" == "$(printf 'install libyaml-dev\nenv apt-get remove -y libyaml-dev')" ]] || exit 1
+if apex_baseline_build 0 1 >/dev/null 2>&1; then exit 1; fi
+[[ "$(tail -n 1 "$TEST_TMP/apex-apt")" == 'env apt-get remove -y libyaml-dev' ]] || exit 1
+apex_baseline_build 1 0 >/dev/null 2>&1
+[[ ! -e "$TEST_TMP/apex-apt" ]] || exit 1
 
 printf 'toolchain provider tests: ok\n'

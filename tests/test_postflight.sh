@@ -54,6 +54,10 @@ repo_dir() { printf '%s\n' "$REPO_DIR"; }
 # shellcheck disable=SC1091
 . "$TEST_ROOT/scripts/stage_macos_cli.sh"
 # shellcheck disable=SC1091
+. "$TEST_ROOT/scripts/stage_completions.sh"
+# shellcheck disable=SC1091
+. "$TEST_ROOT/scripts/stage_ssh.sh"
+# shellcheck disable=SC1091
 . "$TEST_ROOT/scripts/stage_postflight.sh"
 # shellcheck disable=SC1091
 . "$TEST_ROOT/scripts/stage_macos_postflight.sh"
@@ -73,15 +77,15 @@ pkg_installed() {
 }
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 fixture_tmux_installed=1 postflight_legacy_tmux >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_legacy_tmux >/dev/null
-[[ "$POSTFLIGHT_PASSES" == 1 && "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_PASSES" == 1 && "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 mkdir -p "$HOME/.opencode/bin"
 printf '#!/bin/sh\nexit 0\n' > "$HOME/.opencode/bin/opencode"
 chmod +x "$HOME/.opencode/bin/opencode"
 ln -s "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"
-for command_name in uv uvx claude codex copilot agy ruff delta; do
+for command_name in uv uvx claude codex copilot agy ruff pre-commit delta; do
   printf '%s\n' '#!/bin/sh' 'exit 0' > "$HOME/.local/bin/$command_name"
   chmod +x "$HOME/.local/bin/$command_name"
 done
@@ -141,7 +145,7 @@ dscl() { return 56; }
 stage_dotfiles
 stage_macos_cli
 stage_macos_postflight
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 
 # A user profile can put another Python ahead of the declared provider after
 # .bashrc succeeds; postflight must inspect the final login-shell environment.
@@ -151,7 +155,7 @@ chmod +x "$TEST_TMP/other-python/python3"
 printf '\nexport PATH="%s:$PATH"\n' "$TEST_TMP/other-python" >> "$HOME/.bash_profile"
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_macos_cli_paths > "$TEST_TMP/login-conflict" 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 grep -Fq 'Python login PATH winner is wrong' "$TEST_TMP/login-conflict"
 
 printf 'postflight tests: ok\n'

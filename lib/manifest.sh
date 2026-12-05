@@ -34,8 +34,8 @@ BREW_TAPS=(
 PACKAGES_BREW=(
   bash bash-completion@2 zsh-autosuggestions zsh-syntax-highlighting coreutils
   eza fd bat ripgrep zoxide yazi fzf chafa
-  git git-delta lazygit git-filter-repo pre-commit gh shellcheck
-  neurosnap/tap/zmx rsync rclone nmap curl wget
+  git git-delta lazygit git-filter-repo gh shellcheck
+  neurosnap/tap/zmx rsync rclone curl wget
   jq yq pandoc sevenzip
   direnv
   cmake ninja
@@ -47,10 +47,6 @@ PACKAGES_BREW=(
   anomalyco/tap/opencode-v2
   ttscoff/thelab/apex
   agent-browser
-)
-
-PACKAGES_BREW_CASK=(
-  font-jetbrains-mono-nerd-font
 )
 
 # Vendor-maintained CLI casks, plus Microsoft's documented Homebrew fallback
@@ -161,15 +157,17 @@ APT_CLI_PACKAGES=(nodejs kubectl helm terraform google-cloud-cli azure-cli rtk d
 # Commands whose declared installers expose them in ~/.local/bin.
 LOCAL_CLI_COMMON=(uv uvx aws aws_completer claude codex copilot gddy agy markitdown)
 LOCAL_CLI_LINUX=(zmx ruff himalaya yq cosign apex git-credential-manager opencode openai ant kitty kitten)
-LOCAL_CLI_MACOS=(ruff kitty kitten)
+LOCAL_CLI_MACOS=(ruff pre-commit kitty kitten)
 
 # Python applications installed with `uv tool install`, which gives each its own
 # environment and a launcher in ~/.local/bin. Preferred over pipx or a shared
 # virtualenv because uv is already a dependency of this setup.
 #
 # MarkItDown's documented Python installation supports the requested extras.
+# On macOS, Homebrew's pre-commit and nmap depend on a Python other than
+# PYTHON_MINOR; pre-commit comes from uv and nmap is Linux-only.
 UV_TOOLS_COMMON=('markitdown[all]')
-UV_TOOLS_MACOS=(ruff)
+UV_TOOLS_MACOS=(ruff pre-commit)
 # Azure uses uv only when Microsoft publishes no apt suite for this host.
 # macOS uses the Homebrew cask.
 UV_TOOLS_LINUX=(azure-cli)
@@ -244,22 +242,6 @@ KITTY_TERMINFO_APP_SOURCES=(
 # xterm-kitty entry, without requiring Kitty or a graphical session.
 KITTY_TERMINFO_SOURCE_URL=https://raw.githubusercontent.com/kovidgoyal/kitty/master/terminfo/kitty.terminfo
 
-# Documentation/inventory for non-default-repository providers. These names
-# are intentionally not fed to brew or apt.
-PROVIDERS_COMMON_UPSTREAM=(rustup uv-standalone kitty gddy agy aws-cli claude codex copilot)
-PROVIDERS_MACOS_UPSTREAM=(apple-container-signed-pkg rosetta google-cloud-cli visual-studio-code libreoffice maccy google-chrome chatgpt claude-desktop)
-# yq and cosign are packaged by the distribution, but not as the same software
-# macOS gets: Ubuntu's `yq` is kislyuk's jq wrapper rather than the mikefarah
-# program, and its `cosign` is a major behind. Both come from the upstream
-# release instead — see YQ_RELEASE_BASE and COSIGN_RELEASE_BASE above.
-PROVIDERS_LINUX_UPSTREAM=(zmx ruff himalaya yq cosign git-credential-manager apex uv-standalone claude codex copilot opencode openai ant)
-# Capabilities the distribution either does not package or packages too far
-# behind to use, taken from the vendor's own signed archive instead.
-PROVIDERS_LINUX_OFFICIAL_REPO=(
-  kubectl helm terraform docker-engine docker-compose-v2 claude-desktop nodejs
-  cmake gh chatgpt google-chrome-stable code google-cloud-cli azure-cli yazi
-)
-
 # Equivalent application packages: apt package, store, application id.
 # Library packages and host toolchains still require their declared providers.
 # https://www.libreoffice.org/download-other/
@@ -284,11 +266,6 @@ PACKAGES_APT_GNOME=(gnome-shell-extension-manager)
 # distribution build. NodeSource's package already Provides: npm.
 NODESOURCE_PREFERENCES_FILE=/etc/apt/preferences.d/nodesource.pref
 NODESOURCE_PINNED_PACKAGES=(nodejs npm nodejs-doc libnode-dev)
-
-# Ubuntu Launchpad PPAs.
-# git-scm.com names ppa:git-core/ppa as the way to get the current stable Git
-# on Ubuntu; the distribution trails it by two minor releases.
-PROVIDERS_UBUNTU_PPA=(libreoffice git)
 
 # ── vendor apt archives ────────────────────────────────────────────────────
 # One declaration per archive: key source, required fingerprint, keyring path,
@@ -358,6 +335,7 @@ NODESOURCE_KEY_FINGERPRINT=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
 # Docker Engine + Compose v2. The per-distribution URLs serve the same key.
 # The keyring path keeps the .asc suffix Docker's own instructions use.
 DOCKER_APT_URI_BASE=https://download.docker.com/linux
+DOCKER_ENGINE_PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
 DOCKER_KEYRING=/etc/apt/keyrings/docker.asc
 DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 

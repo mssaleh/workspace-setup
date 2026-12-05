@@ -56,6 +56,12 @@ simulation_status=1
 if stage_update > "$scratch/simulation.log" 2>&1; then exit 1; fi
 if grep -q 'full-upgrade -y' "$scratch/commands"; then exit 1; fi
 simulation_status=0
+# The dependency repair can remove packages too, so it runs only after its preview.
+apt_report_removals() { [[ "$1 ${*:3}" != 'install -f' ]]; }
+: > "$scratch/commands"
+if stage_update > "$scratch/repair.log" 2>&1; then exit 1; fi
+if grep -q 'install -f -y' "$scratch/commands"; then exit 1; fi
+apt_report_removals() { return "$simulation_status"; }
 if UPDATE_UV_STATUS=1 stage_update > "$scratch/uv.log" 2>&1; then exit 1; fi
 if grep -q 'uv and its tools are current' "$scratch/uv.log"; then exit 1; fi
 stub_fw_status=1

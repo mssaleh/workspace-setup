@@ -12,7 +12,7 @@ verify_dry_run_notice() {
 }
 
 verify_store() {
-  local row source name missing unwanted broken invalid unmanaged outside declared locked stray="" absent_sources=""
+  local row source name missing unwanted broken invalid unmanaged outside declared locked drift stray="" absent_sources=""
   declared=$(skills_declared_names) || { problem "store: cannot read skill declarations"; return 1; }
   locked=$(lock_skill_names) || { problem "store: cannot read skill lock at $AGENTS_LOCK"; return 1; }
   missing=$(comm -23 <(printf '%s\n' "$declared") <(store_skill_names))
@@ -29,7 +29,19 @@ verify_store() {
     fi
   done < <(manifest_rows_of skills)
 
+  drift=""
+  while IFS= read -r row; do
+    [[ "$(manifest_field "$row" 3)" == select ]] || continue
+    source=$(manifest_field "$row" 1)
+    while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
+      drift="$drift$name (declared from $source, recorded from $(lock_skill_source "$name"))
+"
+    done < <(unplanned "$(skills_source_drift "$source" "$(manifest_field "$row" 2)")" 'skill:')
+  done < <(manifest_rows_of skills)
+
   problem_list "store: declared skills missing" "$(unplanned "$missing" 'skill:')"
+  [[ -z "$drift" ]] || problem "store: declared skills the lock records from another source: $(oneline "$drift")"
   problem_list "store: declared skills the skills lock does not record" "$(unplanned "$unmanaged" 'adopt:')"
   if [[ -n "${PRUNE_SKILLS:-}" ]]; then
     problem_list "store: undeclared skills present" \
@@ -62,7 +74,7 @@ verify_store() {
   done
   [[ -z "$stray" ]] || info "store: other files, left alone: $(oneline "$stray")"
 
-  broken="$missing$unwanted$invalid$unmanaged$absent_sources"
+  broken="$missing$unwanted$invalid$unmanaged$absent_sources$drift"
   [[ -z "$broken" ]] \
     && ok "store has the declared skills"
   return 0
@@ -130,6 +142,12 @@ verify_mirrors() {
       warn "$agent: only $count of $total skills resolve to a SKILL.md"
     fi
   done
+
+  while IFS= read -r agent; do
+    dir=$(agent_skills_dir "$agent") || continue
+    problem_list "$agent: links to removed skills in $dir" \
+      "$(unplanned "$(store_links_to_remove "$dir")" "unlink:$agent:")"
+  done < <(store_link_agents)
 
   # OpenCode and Antigravity read the store themselves; the check is that it is
   # on the path they glob.

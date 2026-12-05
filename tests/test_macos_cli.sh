@@ -43,12 +43,12 @@ OS_KIND=macos stage_macos_cli >/dev/null
 for command_name in "${BREW_CLI_COMMANDS[@]}"; do
   [[ "$HOME/.local/bin/$command_name" -ef "$BREW_PREFIX/bin/$command_name" ]]
 done
-[[ "$HOME/.local/bin/python$PYTHON_MINOR" -ef "$BREW_PREFIX/opt/python@$PYTHON_MINOR/bin/python$PYTHON_MINOR" ]]
+[[ "$HOME/.local/bin/python$PYTHON_MINOR" -ef "$BREW_PREFIX/opt/python@$PYTHON_MINOR/bin/python$PYTHON_MINOR" ]] || exit 1
 for command_name in python python3; do
   [[ "$HOME/.local/bin/$command_name" -ef "$BREW_PREFIX/opt/python@$PYTHON_MINOR/libexec/bin/$command_name" ]]
 done
 for command_name in node npm npx; do
-  [[ -L "$HOME/.local/bin/$command_name" ]]
+  [[ -L "$HOME/.local/bin/$command_name" ]] || exit 1
   [[ "$HOME/.local/bin/$command_name" -ef "$BREW_PREFIX/opt/node@$NODE_MAJOR/bin/$command_name" ]]
 done
 
@@ -63,12 +63,16 @@ OS_KIND=macos stage_macos_cli >/dev/null
 for command_name in node npm npx; do
   [[ "$HOME/.local/bin/$command_name" -ef "$BREW_PREFIX/opt/node@$NODE_MAJOR/bin/$command_name" ]]
 done
-[[ ! -e "$HOME/.local/bin/corepack" && ! -L "$HOME/.local/bin/corepack" ]]
+[[ ! -e "$HOME/.local/bin/corepack" && ! -L "$HOME/.local/bin/corepack" ]] || exit 1
+# So do links into any other earlier keg.
+ln -sfn "$BREW_PREFIX/opt/node@25/bin/node" "$HOME/.local/bin/node"
+OS_KIND=macos stage_macos_cli >/dev/null
+[[ "$HOME/.local/bin/node" -ef "$BREW_PREFIX/opt/node@$NODE_MAJOR/bin/node" ]] || exit 1
 
 # Links to other providers are preserved.
 ln -sfn /user/chosen/node "$HOME/.local/bin/node"
 OS_KIND=macos stage_macos_cli >/dev/null 2>&1
-[[ "$(readlink "$HOME/.local/bin/node")" == /user/chosen/node ]]
+[[ "$(readlink "$HOME/.local/bin/node")" == /user/chosen/node ]] || exit 1
 
 # A user-owned command is preserved, never replaced by a keg link.
 rm "$HOME/.local/bin/node"

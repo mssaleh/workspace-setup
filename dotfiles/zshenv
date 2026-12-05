@@ -6,20 +6,13 @@ typeset -U path PATH
 # Signed system-local packages, notably Apple Container, install here.
 path=(/usr/local/bin /usr/local/sbin $path)
 
-_brew_bin=
-case "$(uname -s):$(uname -m)" in
-  Darwin:arm64|Darwin:aarch64) _brew_candidates=(/opt/homebrew/bin/brew /usr/local/bin/brew) ;;
-  Darwin:*)                   _brew_candidates=(/usr/local/bin/brew /opt/homebrew/bin/brew) ;;
-  *)                          _brew_candidates=(/home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew /opt/homebrew/bin/brew) ;;
-esac
-for _candidate in "${_brew_candidates[@]}"; do
-  [[ -x "$_candidate" ]] && { _brew_bin="$_candidate"; break; }
-done
-[[ -n "$_brew_bin" ]] || _brew_bin="${commands[brew]:-}"
+# macOS 27 runs on Apple silicon, where Homebrew's prefix is /opt/homebrew. The
+# prefix is the directory above bin/brew, so no zsh starts brew to ask.
+_brew_bin=/opt/homebrew/bin/brew
+[[ -x "$_brew_bin" ]] || _brew_bin="${commands[brew]:-}"
 if [[ -n "$_brew_bin" ]]; then
-  BREW_PREFIX=$("$_brew_bin" --prefix 2>/dev/null || true)
-  [[ -n "$BREW_PREFIX" && -d "$BREW_PREFIX/bin" ]] && \
-    path=("$BREW_PREFIX/bin" "$BREW_PREFIX/sbin" $path)
+  BREW_PREFIX=${_brew_bin:h:h}
+  [[ -d "$BREW_PREFIX/bin" ]] && path=("$BREW_PREFIX/bin" "$BREW_PREFIX/sbin" $path)
 fi
 # rustup's toolchain proxies outrank Homebrew, whose rustup formula links its
 # own rustup into the prefix.
@@ -28,7 +21,7 @@ fi
 # when path_helper or Homebrew had already inserted the directory elsewhere.
 path=("$HOME/.local/bin" $path)
 export PATH BREW_PREFIX
-unset _brew_bin _candidate _brew_candidates
+unset _brew_bin
 
 # Locale safety net — same policy as ~/.bashrc.
 case "${LANG:-}" in
@@ -43,3 +36,7 @@ for _env_file in "$HOME/.config/shell/env.d"/*.sh(N); do
     && source "$_env_file"
 done
 unset _env_file
+# A login zsh runs /etc/zprofile's path_helper next, which moves the system
+# directories in front; ~/.zprofile restores this order.
+typeset -ga _workspace_setup_path
+_workspace_setup_path=("${path[@]}")

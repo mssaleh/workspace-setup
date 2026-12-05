@@ -29,7 +29,7 @@ curl -fL "$base/$cloud_image" -o "$results/base.img" > "$results/download.log" 2
 curl -fsSL "$base/SHA256SUMS" -o "$results/SHA256SUMS"
 expected=$(awk -v image="$cloud_image" '$2 == "*" image || $2 == image { print $1 }' "$results/SHA256SUMS")
 actual=$(sha256sum "$results/base.img" | cut -d' ' -f1)
-[[ -n "$expected" && "$actual" == "$expected" ]]
+[[ -n "$expected" && "$actual" == "$expected" ]] || exit 1
 printf '%s\n' "$actual" > "$results/image-sha256"
 qemu-img create -f qcow2 -F qcow2 -b "$results/base.img" "$results/guest.qcow2" 24G
 printf 'instance-id: workspace-qa\nlocal-hostname: workspace-qa\n' > "$results/seed/meta-data"

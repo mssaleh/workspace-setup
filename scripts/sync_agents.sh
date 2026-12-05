@@ -20,11 +20,17 @@
 #   AGENT_PROFILES  extra manifest profiles, comma-separated, beside those listed in
 #                   ~/.config/workspace-setup/agents/profiles
 #   AGENTS_HOME   shared skill store root      (default ~/.agents)
+#   AGENTS_STORE  shared skill store           (default $AGENTS_HOME/skills)
+#   AGENTS_LOCK   skills CLI lock (default $XDG_STATE_HOME/skills/.skill-lock.json,
+#                 or $AGENTS_HOME/.skill-lock.json without XDG_STATE_HOME)
 #   AGENTS_INSTRUCTIONS  instructions linked into every agent (default ~/.agents/AGENTS.md)
 #   CONFIG_ADOPT  all or AGENTS.md makes the shipped instructions the shared file,
 #                 keeping each previous text as <file>.superseded.<time>
 #   CLAUDE_HOME   Claude Code state            (default $CLAUDE_CONFIG_DIR or ~/.claude)
 #   CODEX_HOME    Codex state                  (default ~/.codex)
+#   COPILOT_HOME  GitHub Copilot CLI state     (default ~/.copilot)
+#   OPENCODE_CONFIG  OpenCode config file (default the existing opencode.json, then .jsonc)
+#   XDG_CONFIG_HOME  OpenCode and personal manifest root (default ~/.config)
 #   SKILLS_CLI_VERSION   select the skills CLI release (default latest)
 #   REPO_ARCHIVE_URL   override the payload archive the one-liner streams
 #   REPO_URL           clone that instead of streaming an archive (needs git)
@@ -63,7 +69,9 @@ KNOWN_CONFIG_HASHES_FILE=${KNOWN_CONFIG_HASHES_FILE:-$REPO_DIR/lib/known-config-
 # shellcheck source=lib/agents/instructions.sh
 . "$REPO_DIR/lib/agents/instructions.sh"
 
-ONLY=""
+# Pass options come only from the command line: an exported DRY_RUN or
+# PRUNE_SKILLS must not change a full setup run.
+ONLY="" DRY_RUN="" UPDATE_SKILLS="" PRUNE_SKILLS="" PRUNE_PLUGIN_CACHE="" PRUNE_DUPLICATE_MCP=""
 usage() { awk 'NR>1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$REPO_DIR/scripts/sync_agents.sh"; exit 0; }
 
 while (($#)); do
@@ -101,11 +109,7 @@ for tool_path in "${tool_paths[@]}"; do
 done
 export PATH
 agents_detect
-export DRY_RUN=${DRY_RUN:-}
-export PRUNE_PLUGIN_CACHE=${PRUNE_PLUGIN_CACHE:-}
-export PRUNE_DUPLICATE_MCP=${PRUNE_DUPLICATE_MCP:-}
-export UPDATE_SKILLS=${UPDATE_SKILLS:-}
-export PRUNE_SKILLS=${PRUNE_SKILLS:-}
+export DRY_RUN PRUNE_PLUGIN_CACHE PRUNE_DUPLICATE_MCP UPDATE_SKILLS PRUNE_SKILLS
 
 selected() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -130,6 +134,7 @@ pass_skills() {
   skills_install
   skills_prune
   skills_mirror
+  skills_sweep_store_links
   skills_report_shadowing
   if [[ "$ONLY" == skills ]]; then verify_store; verify_mirrors; fi
 }

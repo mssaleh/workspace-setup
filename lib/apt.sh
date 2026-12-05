@@ -123,14 +123,15 @@ apt_write_sources() {
 # apt_write_repo_sources <path> <uri> <suite> <components> <architectures> <keyring> [previous-uri]
 # APT 3.2's modernize-sources drops arch=; write the declared fields explicitly.
 # https://github.com/Debian/apt/blob/main/apt-private/private-sources.cc
+# A legacy line without arch= (Google Cloud's instructions) names the same source.
 apt_write_repo_sources() {
   local path="$1" uri="$2" suite="$3" components="$4" architectures="$5" keyring="$6"
-  local legacy="${1%.sources}.list" options="signed-by=$6" expected content changed
-  [[ -z "$architectures" ]] || options="arch=${architectures// /,} $options"
-  expected="deb [$options] ${7:-$uri} $suite${components:+ $components}"
+  local legacy="${1%.sources}.list" rest="${7:-$2} $3${4:+ $4}" expected line content changed
+  expected="deb [${architectures:+arch=${architectures// /,} }signed-by=$keyring] $rest"
   if [[ -e "$legacy" || -L "$legacy" ]]; then
+    line=$(sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d; s/^[[:space:]]*//; s/[[:space:]]*$//' "$legacy" 2>/dev/null)
     if [[ ! -f "$legacy" || ! -r "$legacy" || -L "$legacy" ]] \
-        || [[ "$(sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d; s/^[[:space:]]*//; s/[[:space:]]*$//' "$legacy")" != "$expected" ]]; then
+        || [[ "$line" != "$expected" && "$line" != "deb [signed-by=$keyring] $rest" ]]; then
       warn "preserving an unrecognized apt source at $legacy; reconcile it with $path"
       return 1
     fi
@@ -249,13 +250,15 @@ apt_removal_names() {
 }
 
 # Simulation uses the real verb: install and remove have different cascades.
+# apt-get(8) simulates without root; plan mode never escalates.
 apt_simulated_removals() {
-  local verb="$1" simulation
+  local verb="$1" simulation runner=(sudo)
   shift
   if [[ "$verb" == install && "${INSTALL_RECOMMENDS:-1}" == 0 ]]; then
     set -- --no-install-recommends "$@"
   fi
-  simulation=$(sudo "${APT_ENV[@]}" "$PKGMGR" "$verb" -s -y "$@") || {
+  [[ -z "${PLAN_ONLY:-}" ]] || runner=()
+  simulation=$(${runner[@]+"${runner[@]}"} "${APT_ENV[@]}" "$PKGMGR" "$verb" -s -y "$@") || {
     warn "could not simulate $PKGMGR $verb $*"
     return 1
   }
@@ -304,6 +307,15 @@ apt_newest_from_archive() {
     index($3, uri) { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit }'
 }
 
+# apt_version_offered <package> <version> — true when any configured archive
+# offers this version. madison does not list /var/lib/dpkg/status.
+apt_version_offered() {
+  apt-cache madison "$1" 2>/dev/null | awk -F'|' -v version="$2" '
+    { gsub(/^[ \t]+|[ \t]+$/, "", $2) }
+    $2 == version { found = 1 }
+    END { exit !found }'
+}
+
 # vendor_command_state <package> <command> <archive uri> [provider path]
 #   managed  the vendor package is installed and its command resolves
 #   foreign  something else provides the command; leave it alone
@@ -324,9 +336,13 @@ vendor_command_state() {
   path=$(cli_provider_target "$path") || return 1
   path=$(readlink -f "$path")
   version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)
+  # A version no configured archive offers any more, while the vendor archive
+  # is configured, is the vendor's: pkgs.k8s.io keeps one index per minor
+  # release, so moving the source to the next minor orphans the installed build.
   if apt_package_installed "$pkg" \
       && dpkg-query -L "$pkg" 2>/dev/null | grep -Fx "$path" >/dev/null \
-      && apt_version_from_archive "$pkg" "$version" "$uri"; then
+      && { apt_version_from_archive "$pkg" "$version" "$uri" \
+           || { apt_repo_is_configured "$uri" && ! apt_version_offered "$pkg" "$version"; }; }; then
     printf 'managed\n'
   else
     printf 'foreign\n'

@@ -232,6 +232,14 @@ ENTRY
   ok "kitty desktop integration installed"
 }
 
+# Nerd Fonts v3.5.1's font-patcher writes its version into the SFNT name.
+linux_nerd_font_version() {
+  strings -a "$1" | awk '
+    !version && match($0, /Nerd Fonts [0-9]+\.[0-9]+\.[0-9]+/) {
+      version = substr($0, RSTART + 11, RLENGTH - 11)
+    } END { print version }'
+}
+
 install_linux_nerd_font() (
   local font_dir="$HOME/.local/share/fonts" label='JetBrainsMono Nerd Font Mono'
   local regular=JetBrainsMonoNerdFontMono-Regular.ttf tag published installed state tmp font
@@ -246,11 +254,7 @@ install_linux_nerd_font() (
     return
   fi
   if [[ -f "$font_dir/$regular" ]]; then
-    # Nerd Fonts v3.5.1's font-patcher writes its version into the SFNT name.
-    installed=$(strings -a "$font_dir/$regular" | awk '
-      !version && match($0, /Nerd Fonts [0-9]+\.[0-9]+\.[0-9]+/) {
-        version = substr($0, RSTART + 11, RLENGTH - 11)
-      } END { print version }') || installed=''
+    installed=$(linux_nerd_font_version "$font_dir/$regular") || installed=''
     state=$(upstream_artifact_state "$label" "$installed" "$published")
     upstream_report_state "$label" "$state" "$installed" "$published"
     [[ "$state" == stale ]] || return 0

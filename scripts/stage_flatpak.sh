@@ -54,11 +54,12 @@ stage_flatpak() {
     # --if-not-exists keeps a re-run from failing on an existing remote.
     info "adding the flathub remote…"
     sudo flatpak remote-add --if-not-exists flathub "$FLATHUB_REMOTE_URL" \
-      || { warn "could not add the flathub remote"; return 0; }
-    flatpak remotes --system --columns=name 2>/dev/null \
-      | grep -x flathub >/dev/null \
-      && ok "flathub remote added and enabled" \
-      || warn "flathub remote did not appear after being added"
+      || { warn "could not add the flathub remote"; return 1; }
+    if ! flatpak remotes --system --columns=name 2>/dev/null | grep -x flathub >/dev/null; then
+      warn "flathub remote did not appear after being added"
+      return 1
+    fi
+    ok "flathub remote added and enabled"
   fi
 
   ((desktop_added)) && \

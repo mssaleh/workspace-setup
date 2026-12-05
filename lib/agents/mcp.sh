@@ -89,7 +89,7 @@ mcp_target_args() { [[ "$1" == *' '* ]] && printf '%s\n' "${1#* }"; return 0; }
 # tab-separated command agent_mcp_command prints. npx options and the package
 # are skipped; a directly installed binary is followed by its arguments.
 mcp_command_args() {
-  printf '%s\n' "$1" | awk -F'\t' '{
+  printf '%s\n' "$1" | LC_ALL=C awk -F'\t' "$JSON_DECODE_AWK"'{
     i = 2
     if ($1 ~ /(^|\/)npx(\.cmd)?$/) {
       while (i <= NF && $i ~ /^-/ && $i != "--") i++
@@ -97,7 +97,7 @@ mcp_command_args() {
       i++
     }
     out = ""
-    for (; i <= NF; i++) out = out (out == "" ? "" : " ") $i
+    for (; i <= NF; i++) out = out (out == "" ? "" : " ") json_decode($i)
     print out
   }'
 }
@@ -430,7 +430,7 @@ mcp_report_undeclared() {
       warn "$agent: '$name' is a second name for $target, declared as '$dup'; $removal"
     done <<< "$duplicates"
 
-    extra=$(comm -13 <(manifest_mcp_names) <(agent_mcp_names "$agent"))
+    extra=$(comm -13 <(manifest_mcp_names) <(agent_mcp_names "$agent") | comm -23 - <(agent_mcp_provided_names "$agent"))
     while IFS= read -r name; do
       [[ -n "$name" ]] || continue
       grep -qxF "$name" <<< "$dups" && continue

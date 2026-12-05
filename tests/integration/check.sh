@@ -210,23 +210,37 @@ instructions_readback() {
     || grep -qF "\"sourcePath\":\"$COPILOT_HOME/copilot-instructions.md\"" "$results/copilot-instructions.json"
 }
 
-# A profile adds its sources, and a declared skill copied into the store by
+# A profile adds its selections, and a declared skill copied into the store by
 # hand is adopted by the real skills CLI with the differing copy kept.
 profile_adoption() {
+  local names
   mkdir -p "$HOME/.agents/skills/build-mcp-server"
   printf -- '---\nname: build-mcp-server\ndescription: Hand copy.\n---\nEdited by hand.\n' \
     > "$HOME/.agents/skills/build-mcp-server/SKILL.md"
   AGENT_PROFILES=mcp-dev dry_run --only skills
-  grep -qF 'adopting' "$results/$current_step.log" || grep -qF 'fetching all skills' "$results/$current_step.log"
+  grep -qF 'adopting the unmanaged build-mcp-server' "$results/$current_step.log"
   AGENT_PROFILES=mcp-dev sync_agents --only skills
-  [[ -n "$(source_names anthropics/claude-plugins-official/plugins/mcp-server-dev | grep -x build-mcp-server)" ]]
-  [[ -n "$(source_names modelcontextprotocol/ext-apps/plugins/mcp-apps/skills | grep -x create-mcp-app)" ]]
+  names=$(LC_ALL=C source_names anthropics/claude-plugins-official/plugins/mcp-server-dev)
+  [[ "$names" == $'build-mcp-app\nbuild-mcp-server\nbuild-mcpb' ]]
   grep -rqF 'Edited by hand.' "$HOME/.agents/superseded" || die 'The differing hand copy was not kept'
   if grep -qF 'Edited by hand.' "$HOME/.agents/skills/build-mcp-server/SKILL.md"; then
     die 'The hand copy was not replaced'
   fi
-  [[ "$CLAUDE_CONFIG_DIR/skills/create-mcp-app" -ef "$HOME/.agents/skills/create-mcp-app" ]]
+  [[ "$CLAUDE_CONFIG_DIR/skills/build-mcp-app" -ef "$HOME/.agents/skills/build-mcp-app" ]]
   AGENT_PROFILES=mcp-dev sync_agents --only verify
+}
+
+# A personal whole row follows a collection under a repository subpath, which
+# the lock records as source plus skillPath.
+whole_collection() {
+  local rows="$XDG_CONFIG_HOME/workspace-setup/agents/skills.tsv" source=modelcontextprotocol/ext-apps/plugins/mcp-apps/skills
+  mkdir -p "${rows%/*}"
+  printf '%s\t*\twhole\n' "$source" > "$rows"
+  sync_agents --only skills
+  grep -qx create-mcp-app <<< "$(source_names "$source")"
+  [[ "$CLAUDE_CONFIG_DIR/skills/create-mcp-app" -ef "$HOME/.agents/skills/create-mcp-app" ]]
+  sync_agents --only verify
+  rm "$rows"
 }
 
 source_names() (
@@ -517,6 +531,23 @@ native_directory_alias() (
   [[ ! -L "$HOME/.agents/skills/$repair_skill" ]]
 )
 
+# A selected store on a fresh home: the real CLI writes its first lock natively,
+# and the same run moves it to the selected path.
+native_fresh_relocation() (
+  local fixture="$HOME/fresh-relocation"
+  unset XDG_STATE_HOME
+  export HOME="$fixture/home" AGENTS_HOME="$fixture/agents" AGENTS_STORE='' AGENTS_LOCK=''
+  export CLAUDE_HOME="$fixture/claude" CODEX_HOME="$fixture/codex" COPILOT_HOME="$fixture/copilot"
+  export MANIFEST_DIR="$fixture/manifests"
+  mkdir -p "$HOME" "$MANIFEST_DIR"
+  printf '%s\t%s\tselect\n' "$prune_source" "$repair_skill" > "$MANIFEST_DIR/skills.tsv"
+  : > "$MANIFEST_DIR/mcp.tsv"; : > "$MANIFEST_DIR/plugins.tsv"
+  sync_agents --only skills
+  [[ -f "$AGENTS_HOME/.skill-lock.json" && ! -L "$AGENTS_HOME/.skill-lock.json" ]]
+  [[ "$HOME/.agents/.skill-lock.json" -ef "$AGENTS_HOME/.skill-lock.json" ]]
+  [[ "$CLAUDE_HOME/skills/$repair_skill" -ef "$AGENTS_HOME/skills/$repair_skill" ]]
+)
+
 native_relocation() {
   AGENTS_HOME="$HOME/relocated" AGENTS_LOCK="$HOME/relocated/.skill-lock.json" sync_agents --only skills
   [[ "$HOME/.agents/skills" -ef "$HOME/relocated/skills" ]]
@@ -559,6 +590,7 @@ step repair sync_agents
 step repair-readback assert_repaired
 step disabled-server disabled_server
 step profile-adoption profile_adoption
+step whole-collection whole_collection
 step skill-pruning skill_pruning
 step plugin-update-and-cache-pruning plugin_update_and_cache_pruning
 step duplicate-pruning duplicate_pruning
@@ -567,6 +599,7 @@ step native-contracts native_contracts
 step equivalent-paths native_equivalent_paths
 step directory-alias native_directory_alias
 step relocation native_relocation
+step fresh-relocation native_fresh_relocation
 step final-convergence convergence
 step final-readback native_readback
 

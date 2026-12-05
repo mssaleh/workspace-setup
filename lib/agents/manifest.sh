@@ -152,8 +152,15 @@ manifest_field_errors() {
   done < <(manifest_files "$1")
 }
 
+# Comma-separated skill names, one per line, trimmed. A name keeps inner spaces:
+# the lock keys a skill by its frontmatter name.
+manifest_split_names() {
+  printf '%s\n' "$1" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d'
+}
+
 # With duplicates, for validation.
 manifest_skill_names_raw() {
-  manifest_rows_of skills | cut -f2 | tr ',' '\n' \
-    | sed 's/[[:space:]]//g; /^\*$/d; /^$/d'
+  local names
+  names=$(manifest_rows_of skills | cut -f2) || return
+  manifest_split_names "$names" | sed '/^\*$/d'
 }

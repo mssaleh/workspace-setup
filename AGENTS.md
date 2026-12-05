@@ -8,13 +8,18 @@ The only supported hosts are Ubuntu 26.04 LTS and macOS 27.
 ## Toolchain and verification
 
 `setup.sh` is the public entry point. It provisions and verifies the host before configuring agents. `host` runs
-provisioning only; `agents` runs synchronization without loading provisioning stages. Keep the agent process separate
-because it collects independent pass failures while host stages stop on failure.
+provisioning only; `agents` runs synchronization without loading provisioning stages. `plan` reports a run's pending
+package, tool, and system changes without making them; when a stage gains or changes a decision, put the decision in a
+helper that `scripts/plan.sh` also calls. Keep the agent process separate because it collects independent pass failures
+while host stages stop on failure.
 
 Use Bash 3.2-compatible syntax and BSD-compatible flags for shared and macOS code. Linux-only code may use the
 distribution's Bash. Agent synchronization uses Bash, coreutils, POSIX `awk`, `sed`, `npx skills`, and native agent
 CLIs; do not add a parser runtime to it. Host provisioning already uses `jq`. Empty arrays under Bash 3.2 and `set -u`
 need `${array[@]+"${array[@]}"}`. Use `-ef` for symlink identity and name stdin for BSD `paste`: `paste -sd, -`.
+
+Bash 3.2's `set -e` ignores a failing `[[ ]]`, so a test ends each `[[ ]]` assertion with `|| exit 1`, or with
+`|| return 1` inside a function.
 
 Run `bash tests/run.sh`. It runs both host and agent tests with isolated homes. Use `--only host` or `--only agents` for
 focused checks. Agent shell changes also require the suite on macOS 27 under Apple's Bash 3.2 before claiming
@@ -33,10 +38,12 @@ help prints that header.
 
 Host providers belong in `lib/manifest.sh`; agent sources and targets belong in `manifests/`. The top-level manifests
 are the core every user gets; stack-specific sets belong in `manifests/profiles/`, and personal rows in the user's
-`~/.config/workspace-setup/agents/`, including Claude settings only one user wants (`claude-settings.json`). Shipped
-agent settings add missing keys and keep the values a user already chose; `CONFIG_ADOPT` reverses that for every file
-and setting it names, backup first. Agent locations belong in `lib/agents/paths.sh`. Keep configuration ordinary and
-independent of the disposable payload.
+`~/.config/workspace-setup/agents/`, including Claude settings only one user wants (`claude-settings.json`). The core
+selects only skills for tools nearly every project uses. Stack- or vendor-specific skills belong in profiles, project
+installs, or personal rows. Do not ship a skill for what a CLI documents itself or a core documentation server provides.
+Shipped skill rows use `select` mode and first-party sources. Shipped agent settings add missing keys and keep the
+values a user already chose; `CONFIG_ADOPT` reverses that for every file and setting it names, backup first. Agent
+locations belong in `lib/agents/paths.sh`. Keep configuration ordinary and independent of the disposable payload.
 
 Prefer apt packages and Homebrew formulae or casks that package the intended upstream tool, including packages
 maintained by Ubuntu and Homebrew. Use the project's existing user-level package managers when a platform package is

@@ -15,10 +15,6 @@ macos_remote_login_state() {
   fi
 }
 
-macos_mode() {
-  stat -f '%Lp' "$1" 2>/dev/null || true
-}
-
 stage_macos_remote_audit() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
 
@@ -38,7 +34,7 @@ stage_macos_remote_audit() {
   if [[ -f "$HOME/.ssh/authorized_keys" ]]; then
     key_count=$(awk '!/^[[:space:]]*(#|$)/ { count++ } END { print count + 0 }' \
       "$HOME/.ssh/authorized_keys")
-    key_mode=$(macos_mode "$HOME/.ssh/authorized_keys")
+    key_mode=$(config_file_mode "$HOME/.ssh/authorized_keys" || true)
     info "authorized_keys: $key_count active entr$( ((key_count == 1)) && printf 'y' || printf 'ies' ), mode=${key_mode:-unknown}"
   else
     info "authorized_keys: absent"
@@ -46,9 +42,7 @@ stage_macos_remote_audit() {
 
   filevault_state=$(fdesetup status 2>&1 || true)
   info "FileVault: ${filevault_state:-state unavailable}"
-  if [[ "$(uname -m)" == arm64 ]]; then
-    info "FileVault remote-unlock capability: platform eligible; validate the recovery journey separately"
-  fi
+  info "FileVault remote-unlock capability: platform eligible; validate the recovery journey separately"
 
   firewall_bin=${MACOS_FIREWALL_BIN:-/usr/libexec/ApplicationFirewall/socketfilterfw}
   if [[ -x "$firewall_bin" ]]; then

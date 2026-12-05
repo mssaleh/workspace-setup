@@ -48,7 +48,7 @@ fi
 . "$TEST_ROOT/scripts/stage_postflight.sh"
 
 stage_dotfiles
-[[ "$CONFIG_CONFLICT_COUNT" == 0 ]]
+[[ "$CONFIG_CONFLICT_COUNT" == 0 ]] || exit 1
 
 # A previous setup-owned config is removed on upgrade and stays absent. An
 # unrelated user config remains untouched.
@@ -56,10 +56,10 @@ printf 'managed old config\n' > "$HOME/.tmux.conf"
 legacy_hash=$(config_sha256 "$HOME/.tmux.conf")
 printf 'dotfiles/tmux.conf\t%s\n' "$legacy_hash" > "$TEST_TMP/old-hashes.tsv"
 KNOWN_CONFIG_HASHES_FILE="$TEST_TMP/old-hashes.tsv" stage_dotfiles >/dev/null
-[[ ! -e "$HOME/.tmux.conf" ]]
+[[ ! -e "$HOME/.tmux.conf" ]] || exit 1
 printf 'user config\n' > "$HOME/.tmux.conf"
 KNOWN_CONFIG_HASHES_FILE="$TEST_TMP/old-hashes.tsv" stage_dotfiles >/dev/null
-[[ "$(cat "$HOME/.tmux.conf")" == 'user config' ]]
+[[ "$(cat "$HOME/.tmux.conf")" == 'user config' ]] || exit 1
 rm "$HOME/.tmux.conf"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.cargo/bin"
@@ -106,7 +106,7 @@ rm "$HOME/.local/bin/uv" "$HOME/.cargo/bin/rustup" "$HOME/.cargo/env"
 # Bundled skills reach agents through the shared skill store. The copies
 # earlier runs put in each agent's directory are removed when they are a
 # shipped version and kept when the user edited them.
-[[ ! -e "$HOME/.claude/skills/workspace-tools" ]]
+[[ ! -e "$HOME/.claude/skills/workspace-tools" ]] || exit 1
 for agent_home in "$HOME/.claude" "$HOME/.codex" "$HOME/.config/opencode" "$HOME/.copilot"; do
   mkdir -p "$agent_home/skills/workspace-tools"
   cp "$TEST_ROOT/dotfiles/agents/skills/workspace-tools/SKILL.md" "$agent_home/skills/workspace-tools/SKILL.md"
@@ -121,13 +121,13 @@ rm -rf "$HOME/.copilot/skills/workspace-tools"
 
 # Claude gets the shipped status line, and a user's own settings beside their
 # profiles join the settings without replacing what is there.
-[[ -x "$HOME/.claude/statusline.sh" ]]
+[[ -x "$HOME/.claude/statusline.sh" ]] || exit 1
 cmp "$TEST_ROOT/dotfiles/claude/statusline.sh" "$HOME/.claude/statusline.sh"
 # A status line the user wrote is kept without counting as a conflict.
 printf '#!/bin/sh\necho mine\n' > "$HOME/.claude/statusline.sh"
 CONFIG_CONFLICT_COUNT=0
 stage_dotfiles >/dev/null
-[[ "$CONFIG_CONFLICT_COUNT" == 0 && "$(cat "$HOME/.claude/statusline.sh")" == "$(printf '#!/bin/sh\necho mine')" ]]
+[[ "$CONFIG_CONFLICT_COUNT" == 0 && "$(cat "$HOME/.claude/statusline.sh")" == "$(printf '#!/bin/sh\necho mine')" ]] || exit 1
 cp "$TEST_ROOT/dotfiles/claude/statusline.sh" "$HOME/.claude/statusline.sh"
 jq -e '.statusLine.command | contains("/statusline.sh")' "$HOME/.claude/settings.json" >/dev/null
 mkdir -p "$HOME/.config/workspace-setup/agents"
@@ -147,7 +147,7 @@ jq -e '.theme == "light" and .model == "opus"' "$HOME/.claude/settings.json" >/d
 cp "$HOME/.claude/settings.json" "$TEST_TMP/settings.adopted"
 CONFIG_ADOPT=all stage_dotfiles >/dev/null
 cmp -s "$TEST_TMP/settings.adopted" "$HOME/.claude/settings.json"
-[[ "$(find "$HOME/.claude" -maxdepth 1 -name 'settings.json.superseded.*' | wc -l | tr -d ' ')" == 1 ]]
+[[ "$(find "$HOME/.claude" -maxdepth 1 -name 'settings.json.superseded.*' | wc -l | tr -d ' ')" == 1 ]] || exit 1
 find "$HOME" -name '*.superseded.*' -prune -exec rm -rf {} +
 # On a new settings.json the user's settings outrank the shipped ones.
 mv "$HOME/.claude/settings.json" "$TEST_TMP/settings.json"
@@ -168,7 +168,7 @@ jq -e '.permissions.deny | index("command(apt-get install)") != null' \
   | sh "$guard" | jq -r .permissionDecision)" == deny ]]
 [[ "$(printf '%s' '{"tool_name":"bash","tool_input":{"command":"snap refresh foo"}}' \
   | sh "$guard" | jq -r .permissionDecision)" == deny ]]
-[[ -z "$(printf '%s' '{"toolName":"bash","toolArgs":"{\"command\":\"brew list\"}"}' | sh "$guard")" ]]
+[[ -z "$(printf '%s' '{"toolName":"bash","toolArgs":"{\"command\":\"brew list\"}"}' | sh "$guard")" ]] || exit 1
 first_mutations=$((CONFIG_INSTALLED_COUNT + CONFIG_MIGRATED_COUNT + CONFIG_UPGRADED_COUNT + CONFIG_MERGED_COUNT))
 ((first_mutations > 0))
 
@@ -179,8 +179,8 @@ done < <(find "$HOME" -type l -o -type f)
 # A second run must make no further file-install mutations and no conflicts.
 stage_dotfiles
 second_mutations=$((CONFIG_INSTALLED_COUNT + CONFIG_MIGRATED_COUNT + CONFIG_UPGRADED_COUNT + CONFIG_MERGED_COUNT))
-[[ "$second_mutations" == "$first_mutations" ]]
-[[ "$CONFIG_CONFLICT_COUNT" == 0 ]]
+[[ "$second_mutations" == "$first_mutations" ]] || exit 1
+[[ "$CONFIG_CONFLICT_COUNT" == 0 ]] || exit 1
 
 # Reproduce the failed temporary-checkout layout across the complete config
 # tree, including generated Git/Container files, then verify one-run repair.
@@ -191,7 +191,7 @@ while IFS= read -r -d '' path; do
   legacy_count=$((legacy_count + 1))
 done < <(find "$HOME" -type f -print0)
 stage_dotfiles
-[[ "$CONFIG_MIGRATED_COUNT" == "$legacy_count" ]]
+[[ "$CONFIG_MIGRATED_COUNT" == "$legacy_count" ]] || exit 1
 while IFS= read -r -d '' path; do
   [[ ! -L "$path" ]]
 done < <(find "$HOME" -type l -print0)
@@ -208,7 +208,7 @@ chmod +x "$HOME/.cargo/bin/rustup"
 printf '%s\n' 'export PATH="$HOME/.cargo/bin:$PATH"' > "$HOME/.cargo/env"
 printf '\n# user customization\n' >> "$HOME/.bashrc"
 stage_dotfiles
-[[ "$CONFIG_CONFLICT_COUNT" == 0 ]]
+[[ "$CONFIG_CONFLICT_COUNT" == 0 ]] || exit 1
 grep -Fq '# user customization' "$HOME/.bashrc"
 
 # ~/.npmrc must go through the semantic merge, not a rewrite. Asserting on the
@@ -217,7 +217,7 @@ grep -Fq '# user customization' "$HOME/.bashrc"
 printf '%s\n' 'registry=https://npm.example.com/' '//npm.example.com/:_authToken=secret' > "$HOME/.npmrc"
 CONFIG_CONFLICT_COUNT=0
 stage_dotfiles
-[[ "$CONFIG_CONFLICT_COUNT" == 0 ]]
+[[ "$CONFIG_CONFLICT_COUNT" == 0 ]] || exit 1
 grep -Fxq 'registry=https://npm.example.com/' "$HOME/.npmrc"
 grep -Fxq '//npm.example.com/:_authToken=secret' "$HOME/.npmrc"
 grep -Eq '^prefix=' "$HOME/.npmrc"
@@ -225,12 +225,12 @@ grep -Eq '^cache=' "$HOME/.npmrc"
 # The prefix ~/.bashrc exports and the prefix npm is configured with must agree,
 # or `npm i -g` installs somewhere that is not on PATH.
 npmrc_prefix=$(sed -n 's/^prefix=//p' "$HOME/.npmrc")
-[[ "$npmrc_prefix" == "$HOME/.npm/packages" ]]
+[[ "$npmrc_prefix" == "$HOME/.npm/packages" ]] || exit 1
 # Re-running appends nothing.
 stage_dotfiles
-[[ "$(grep -c '^prefix=' "$HOME/.npmrc")" == 1 ]]
-[[ "$(grep -c '^cache=' "$HOME/.npmrc")" == 1 ]]
-[[ "$(grep -c '^registry=' "$HOME/.npmrc")" == 1 ]]
+[[ "$(grep -c '^prefix=' "$HOME/.npmrc")" == 1 ]] || exit 1
+[[ "$(grep -c '^cache=' "$HOME/.npmrc")" == 1 ]] || exit 1
+[[ "$(grep -c '^registry=' "$HOME/.npmrc")" == 1 ]] || exit 1
 
 # A caller's Git environment must not redirect inspection or writes away from
 # the concrete ~/.gitconfig target this stage promises to converge.
@@ -240,36 +240,36 @@ redirected_before=$(config_sha256 "$redirected_gitconfig")
 export GIT_CONFIG_GLOBAL="$redirected_gitconfig"
 git config -f "$HOME/.gitconfig" --unset init.defaultBranch
 stage_dotfiles
-[[ "$(git config -f "$HOME/.gitconfig" --get init.defaultBranch)" == main ]]
-[[ "$(config_sha256 "$redirected_gitconfig")" == "$redirected_before" ]]
+[[ "$(git config -f "$HOME/.gitconfig" --get init.defaultBranch)" == main ]] || exit 1
+[[ "$(config_sha256 "$redirected_gitconfig")" == "$redirected_before" ]] || exit 1
 unset GIT_CONFIG_GLOBAL
 
 # Pushes are rewritten onto SSH so a session that cannot reach the macOS
 # Keychain can still authenticate. Only the push URL: rewriting fetch too would
 # break anonymous cloning on a host whose key is not on GitHub yet.
-[[ "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/' ]]
-[[ -z "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.insteadOf' 2>/dev/null || true)" ]]
+[[ "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/' ]] || exit 1
+[[ -z "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.insteadOf' 2>/dev/null || true)" ]] || exit 1
 
 # Reapplying must not accumulate duplicate rewrite rules.
 stage_dotfiles
-[[ "$(git config -f "$HOME/.gitconfig" --get-all 'url.git@github.com:.pushInsteadOf' | wc -l | tr -d ' ')" == 1 ]]
+[[ "$(git config -f "$HOME/.gitconfig" --get-all 'url.git@github.com:.pushInsteadOf' | wc -l | tr -d ' ')" == 1 ]] || exit 1
 
 # The merge path matters more than the generate path here: an already-configured
 # machine is exactly the one that has been failing to push over ssh. Removing
 # the rule from an existing ~/.gitconfig must restore it.
 git config -f "$HOME/.gitconfig" --unset-all 'url.git@github.com:.pushInsteadOf'
 stage_dotfiles
-[[ "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/' ]]
+[[ "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/' ]] || exit 1
 
 # A rewrite the user chose for themselves is left alone rather than replaced.
 git config -f "$HOME/.gitconfig" --unset-all 'url.git@github.com:.pushInsteadOf'
 git config -f "$HOME/.gitconfig" 'url.git@github.com:.pushInsteadOf' 'https://github.com/mssaleh/'
 stage_dotfiles
-[[ "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/mssaleh/' ]]
+[[ "$(git config -f "$HOME/.gitconfig" --get 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/mssaleh/' ]] || exit 1
 # CONFIG_ADOPT gives it setup's value, also when the key holds several values.
 git config -f "$HOME/.gitconfig" --add 'url.git@github.com:.pushInsteadOf' 'https://github.com/other/'
 CONFIG_ADOPT=all stage_dotfiles >/dev/null
-[[ "$(git config -f "$HOME/.gitconfig" --get-all 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/' ]]
+[[ "$(git config -f "$HOME/.gitconfig" --get-all 'url.git@github.com:.pushInsteadOf')" == 'https://github.com/' ]] || exit 1
 git config -f "$HOME/.gitconfig".superseded.* --get-all 'url.git@github.com:.pushInsteadOf' | grep -Fxq 'https://github.com/other/'
 find "$HOME" -name '*.superseded.*' -prune -exec rm -rf {} +
 
@@ -357,11 +357,11 @@ fi
   printf '{"user_setting":true}\n' > "$OPENCODE_CONFIG"
   CONFIG_CONFLICT_COUNT=0
   stage_dotfiles >/dev/null
-  [[ "$CONFIG_CONFLICT_COUNT" == 0 ]]
-  [[ -f "$CLAUDE_CONFIG_DIR/settings.json" && -f "$CODEX_HOME/rules/default.rules" ]]
-  [[ ! -e "$HOME/.claude/settings.json" && ! -e "$HOME/.codex/rules/default.rules" ]]
-  [[ ! -e "$CLAUDE_HOME/settings.json" ]]
-  [[ ! -e "$HOME/.config/opencode/opencode.jsonc" ]]
+  [[ "$CONFIG_CONFLICT_COUNT" == 0 ]] || exit 1
+  [[ -f "$CLAUDE_CONFIG_DIR/settings.json" && -f "$CODEX_HOME/rules/default.rules" ]] || exit 1
+  [[ ! -e "$HOME/.claude/settings.json" && ! -e "$HOME/.codex/rules/default.rules" ]] || exit 1
+  [[ ! -e "$CLAUDE_HOME/settings.json" ]] || exit 1
+  [[ ! -e "$HOME/.config/opencode/opencode.jsonc" ]] || exit 1
   jq -e '.user_setting == true and .permission.bash["apt-get install *"] == "deny"' \
     "$OPENCODE_CONFIG" >/dev/null
   configs_report=$(postflight_configs 2>&1)
@@ -383,8 +383,8 @@ mkdir -p "$SHARED_HOME/.codex"
 ln -s "$SHARED_HOME/.agents/skills" "$SHARED_HOME/.codex/skills"
 CONFIG_CONFLICT_COUNT=0
 stage_dotfiles >/dev/null
-[[ "$CONFIG_CONFLICT_COUNT" == 0 ]]
-[[ -L "$SHARED_HOME/.claude/skills/apple-container-amd64" ]]
-[[ -x "$shared_store/scripts/optimize-builder.sh" ]]
+[[ "$CONFIG_CONFLICT_COUNT" == 0 ]] || exit 1
+[[ -L "$SHARED_HOME/.claude/skills/apple-container-amd64" ]] || exit 1
+[[ -x "$shared_store/scripts/optimize-builder.sh" ]] || exit 1
 
 printf 'dotfiles stage tests: ok\n'

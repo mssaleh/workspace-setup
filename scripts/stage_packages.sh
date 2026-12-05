@@ -170,6 +170,20 @@ stage_command_providers() {
   setup_path_prepend "$directory"
 }
 
+# reconcile_retire <what> <command...> — remove an alternate, or with
+# PLAN_ONLY set, report the removal instead.
+reconcile_retire() {
+  if [[ -n "${PLAN_ONLY:-}" ]]; then
+    plan_item remove "$1"
+    return 0
+  fi
+  info "removing $1"
+  shift
+  "$@"
+}
+
+reconcile_gone() { [[ -n "${PLAN_ONLY:-}" || ! -e "$1" ]]; }
+
 # An npm global launcher resolves into its prefix's lib/node_modules tree.
 retire_npm_cli() {
   local directory="$1" package_dir="$2" candidate="$3" name="$4" prefix package entry names chosen
@@ -189,8 +203,8 @@ retire_npm_cli() {
     chosen=$(cli_provider_target "$directory/$entry") || return 1
     [[ ! "$chosen" -ef "$prefix/bin/$entry" ]] || return 2
   done <<< "$names"
-  info "removing alternate npm package $package from $prefix"
-  "$directory/npm" uninstall --global --prefix "$prefix" --ignore-scripts "$package" </dev/null || return 1
+  reconcile_retire "alternate npm package $package from $prefix" \
+    "$directory/npm" uninstall --global --prefix "$prefix" --ignore-scripts "$package" </dev/null || return 1
 }
 
 retire_uv_cli() {
@@ -215,8 +229,8 @@ retire_uv_cli() {
       awk -F / -v entry="$entry" '$NF == entry { found = 1 } END { exit !found }' <<< "$files" || return 2
     fi
   done <<< "$names"
-  info "removing alternate uv tool $package"
-  UV_TOOL_DIR="$root" "$directory/uv" tool uninstall "$package" </dev/null || return 1
+  reconcile_retire "alternate uv tool $package" \
+    env UV_TOOL_DIR="$root" "$directory/uv" tool uninstall "$package" </dev/null || return 1
 }
 
 # Retire independently installed commands after the chosen providers pass postflight.
@@ -226,6 +240,10 @@ stage_reconcile_cli_providers() {
   local bun_bin="${BUN_INSTALL:-$HOME/.bun}/bin"
   local cargo_root="${CARGO_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}" pkg scope
   local uv_root="${UV_TOOL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/tools}"
+  # OpenCode's own installer puts it here; on macOS, Homebrew provides OpenCode
+  # and this copy is an alternate. On Linux it is the provider.
+  local opencode_bin=''
+  [[ "${OS_KIND:-}" != macos ]] || opencode_bin="$HOME/.opencode/bin"
   local status=0
   home=$(realpath "$HOME") || return 1
   [[ ! -d "$uv_root" ]] || uv_root=$(realpath "$uv_root") || return 1
@@ -237,6 +255,7 @@ stage_reconcile_cli_providers() {
     candidates=$({
       type -ap "$name" || true
       printf '%s\n' "$HOME/.local/bin/$name" "$HOME/bin/$name" "$bun_bin/$name" "$cargo_root/bin/$name"
+      [[ -z "$opencode_bin" || "$name" != opencode ]] || printf '%s\n' "$opencode_bin/$name"
     } | LC_ALL=C sort -u) || return 1
     while IFS= read -r candidate; do
       [[ "$candidate" == /* && ! "$candidate" -ef "$link" && ! "$candidate" -ef "$chosen" ]] || continue
@@ -249,7 +268,7 @@ stage_reconcile_cli_providers() {
           actual=$(readlink "$candidate") || return 1
           actual=${actual#"$parent/"}
           if [[ "$actual" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ && -x "$directory/$actual" ]]; then
-            rm -- "$candidate" || status=1
+            reconcile_retire "dangling link $candidate" rm -- "$candidate" || status=1
           fi
         fi
         continue
@@ -258,7 +277,8 @@ stage_reconcile_cli_providers() {
       if [[ ( "$name" == npm || "$name" == npx ) && "${OS_KIND:-}" == macos && "$parent" == "$HOME/.local/bin" \
           && "$chosen" == "$HOME/.npm/packages/bin/$name" && -L "$candidate" \
           && "$(readlink "$candidate")" == "$BREW_PREFIX/opt/node@$NODE_MAJOR/bin/$name" ]]; then
-        ln -sfn "$chosen" "$candidate" || status=1
+        if [[ -n "${PLAN_ONLY:-}" ]]; then plan_item relink "$candidate → $chosen"
+        else ln -sfn "$chosen" "$candidate" || status=1; fi
         continue
       fi
       # The OS, application bundles and project environments can ship their own tools.
@@ -283,7 +303,7 @@ stage_reconcile_cli_providers() {
           result=0
           retire_npm_cli "$directory" "${actual%%/lib/node_modules/*}/lib/node_modules/$pkg" "$candidate" "$name" || result=$?
           case "$result" in
-            0) [[ ! -e "$candidate" ]] || status=1; continue ;;
+            0) reconcile_gone "$candidate" || status=1; continue ;;
             1) status=1; continue ;;
           esac
           ;;
@@ -294,7 +314,7 @@ stage_reconcile_cli_providers() {
             result=0
             retire_uv_cli "$directory" "$uv_root" "$pkg" "$name" || result=$?
             case "$result" in
-              0) [[ ! -e "$candidate" ]] || status=1; continue ;;
+              0) reconcile_gone "$candidate" || status=1; continue ;;
               1) status=1; continue ;;
             esac
           fi
@@ -304,20 +324,20 @@ stage_reconcile_cli_providers() {
         pkg=$(jq -r --arg name "$name" '.installs | to_entries[] |
           select(.value.bins | index($name)) | .key | split(" ")[0]' "$cargo_root/.crates2.json") || return 1
         if [[ "$pkg" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
-          info "removing alternate Cargo executable $name from $pkg"
-          "$directory/cargo" uninstall --root "$cargo_root" --bin "$name" "$pkg" </dev/null || status=1
-          [[ ! -e "$candidate" ]] || status=1
+          reconcile_retire "alternate Cargo executable $name from $pkg" \
+            "$directory/cargo" uninstall --root "$cargo_root" --bin "$name" "$pkg" </dev/null || status=1
+          reconcile_gone "$candidate" || status=1
           continue
         fi
       fi
-      if [[ "$parent" == "$HOME/.local/bin" || "$parent" == "$HOME/bin" || "$parent" == "$bun_bin" ]]; then
+      if [[ "$parent" == "$HOME/.local/bin" || "$parent" == "$HOME/bin" || "$parent" == "$bun_bin" \
+          || ( -n "$opencode_bin" && "$parent" == "$opencode_bin" ) ]]; then
         if [[ ! -L "$candidate" && -O "$candidate" && "$actual" == "$home/${candidate#"$HOME/"}" ]]; then
           kind=$(LC_ALL=C od -An -tx1 -N4 "$candidate" | tr -d '[:space:]') || return 1
           case "$kind" in
             7f454c46|feedface|cefaedfe|feedfacf|cffaedfe|cafebabe|cafebabf)
-              info "removing standalone $name at $candidate"
-              rm -- "$candidate" || status=1
-              [[ ! -e "$candidate" ]] || status=1
+              reconcile_retire "standalone $name at $candidate" rm -- "$candidate" || status=1
+              reconcile_gone "$candidate" || status=1
               continue ;;
           esac
         fi
@@ -474,29 +494,47 @@ install_rtk_deb() (
   /usr/bin/rtk --version </dev/null
 )
 
-remove_legacy_tmux() {
+# legacy_tmux_state [zmx-planned] — one tab-separated line: absent, remove,
+# preserve<TAB>reason (kept by design), or keep<TAB>reason (kept until fixed).
+# zmx-planned treats a zmx this run installs as already present.
+legacy_tmux_state() {
+  local zmx_planned="${1:-}" removals
   if [[ "$PKGMGR" == brew ]]; then
-    "$BREW_BIN" list --formula tmux >/dev/null 2>&1 || return 0
-    command -v zmx >/dev/null 2>&1 || { warn "zmx is unavailable; keeping tmux"; return 1; }
-    if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then
-      warn "tmux has live sessions; exit them before removing its package"
-      return 1
-    fi
-    "$BREW_BIN" uninstall --formula tmux || return 1
+    "$BREW_BIN" list --formula tmux >/dev/null 2>&1 || { printf 'absent\n'; return 0; }
+    [[ -n "$zmx_planned" ]] || command -v zmx >/dev/null 2>&1 \
+      || { printf 'keep\tzmx is unavailable\n'; return 0; }
   else
-    dpkg --get-selections tmux 2>/dev/null | awk '$2 == "install" { found = 1 } END { exit !found }' || return 0
-    [[ -x "$HOME/.local/bin/zmx" ]] || { warn "zmx is unavailable; keeping tmux"; return 1; }
-    if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then
-      warn "tmux has live sessions; exit them before removing its package"
-      return 1
-    fi
-    local removals
-    removals=$(apt_simulated_removals remove tmux) || return 1
+    dpkg --get-selections tmux 2>/dev/null | awk '$2 == "install" { found = 1 } END { exit !found }' \
+      || { printf 'absent\n'; return 0; }
+    [[ -n "$zmx_planned" || -x "$HOME/.local/bin/zmx" ]] || { printf 'keep\tzmx is unavailable\n'; return 0; }
+  fi
+  if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then
+    printf 'keep\ttmux has live sessions; exit them before removing its package\n'
+    return 0
+  fi
+  if [[ "$PKGMGR" != brew ]]; then
+    removals=$(apt_simulated_removals remove tmux) \
+      || { printf 'keep\tcould not simulate removing tmux\n'; return 0; }
     if [[ -n "$removals" && "$removals" != tmux ]]; then
-      warn "preserving tmux because its removal would affect other packages: $removals"
+      printf 'preserve\tits removal would affect other packages: %s\n' "$(paste -sd' ' - <<< "$removals")"
       return 0
     fi
-    [[ "$removals" == tmux ]] || { warn "could not confirm the tmux removal transaction"; return 1; }
+    [[ "$removals" == tmux ]] || { printf 'keep\tcould not confirm the tmux removal transaction\n'; return 0; }
+  fi
+  printf 'remove\n'
+}
+
+remove_legacy_tmux() {
+  local state reason
+  IFS=$'\t' read -r state reason < <(legacy_tmux_state)
+  case "$state" in
+    absent) return 0 ;;
+    preserve) warn "preserving tmux because $reason"; return 0 ;;
+    keep) warn "keeping tmux: $reason"; return 1 ;;
+  esac
+  if [[ "$PKGMGR" == brew ]]; then
+    "$BREW_BIN" uninstall --formula tmux || return 1
+  else
     sudo "${APT_ENV[@]}" "$PKGMGR" remove -y tmux || return 1
   fi
   ok "removed the legacy tmux package"
@@ -612,11 +650,77 @@ ensure_xterm_kitty_terminfo() {
   ok "xterm-kitty terminfo installed for graphical and headless sessions"
 }
 
+# The pkgs.k8s.io archive a legacy kubernetes.list names, spelled as written;
+# kubernetes.io's instructions end it in `/deb/`. Empty for any other archive.
+kubernetes_legacy_uri() {
+  local uri
+  uri=$(awk '$1 == "deb" { print $(NF - 1) }' "$1" 2>/dev/null || true)
+  [[ "$uri" == "$KUBERNETES_APT_URI/"* && "${uri#"$KUBERNETES_APT_URI/"}" =~ ^v[0-9]+\.[0-9]+/deb/?$ ]] || uri=''
+  printf '%s\n' "$uri"
+}
+
 kubernetes_apt_uri() {
   local version
   version=$(curl -fsSL "$KUBERNETES_STABLE_URL") || return 1
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
   printf '%s/%s/deb\n' "$KUBERNETES_APT_URI" "${version%.*}"
+}
+
+apt_archive_uri() {
+  case "$1" in
+    git-ppa) printf 'ppa:git-core/ppa\n' ;;
+    libreoffice-ppa) printf 'ppa:libreoffice/ppa\n' ;;
+    github-cli) printf '%s\n' "$GITHUB_CLI_APT_URI" ;;
+    yazi) printf '%s\n' "$YAZI_APT_URI" ;;
+    kubernetes) printf '%s\n' "$KUBERNETES_APT_URI" ;;
+    google-cloud) printf '%s\n' "$GOOGLE_CLOUD_APT_URI" ;;
+    azure-cli) printf '%s\n' "$AZURE_CLI_APT_URI" ;;
+    helm) printf '%s\n' "$HELM_APT_URI" ;;
+    hashicorp) printf '%s\n' "$HASHICORP_APT_URI" ;;
+    claude-desktop) printf '%s\n' "$CLAUDE_DESKTOP_APT_URI" ;;
+    vscode) printf '%s\n' "$VSCODE_APT_URI" ;;
+    nodesource) printf '%s\n' "$NODESOURCE_APT_URI" ;;
+    kitware) printf '%s\n' "$KITWARE_APT_URI" ;;
+    *) return 1 ;;
+  esac
+}
+
+apt_archive_configured() {
+  case "$1" in
+    git-ppa) find /etc/apt/sources.list.d -name 'git-core-ubuntu-ppa*' 2>/dev/null | grep -q . ;;
+    libreoffice-ppa) find /etc/apt/sources.list.d -name 'libreoffice-ubuntu-ppa*' 2>/dev/null | grep -q . ;;
+    *) apt_repo_is_configured "$(apt_archive_uri "$1")" ;;
+  esac
+}
+
+# apt_archive_wanted <archive> — whether this run registers or keeps it.
+# Azure and Kitware publish suites per Ubuntu release, so their Release files decide.
+apt_archive_wanted() {
+  local codename arch
+  codename=$(distro_codename)
+  arch=$(dpkg --print-architecture 2>/dev/null || printf 'amd64')
+  case "$1" in
+    git-ppa) [[ "$DISTRO" == ubuntu ]] ;;
+    libreoffice-ppa) [[ -z "${SKIP_LIBREOFFICE:-}" && "$DISTRO" == ubuntu ]] && ! libreoffice_installed ;;
+    github-cli|yazi|nodesource) return 0 ;;
+    kubernetes) [[ "$(vendor_command_state kubectl kubectl "$KUBERNETES_APT_URI" /usr/bin/kubectl)" != foreign ]] ;;
+    google-cloud)
+      [[ "$(vendor_command_state google-cloud-cli gcloud "$GOOGLE_CLOUD_APT_URI" /usr/bin/gcloud)" != foreign ]] ;;
+    azure-cli)
+      [[ -n "$codename" && ( "$arch" == amd64 || "$arch" == arm64 ) ]] \
+        && curl -fsI "$AZURE_CLI_APT_URI/dists/$codename/Release" >/dev/null 2>&1 ;;
+    helm) [[ "$(vendor_command_state helm helm "$HELM_APT_URI" /usr/bin/helm)" != foreign ]] ;;
+    hashicorp)
+      [[ -n "$codename" ]] \
+        && [[ "$(vendor_command_state terraform terraform "$HASHICORP_APT_URI" /usr/bin/terraform)" != foreign ]] ;;
+    claude-desktop) [[ -z "${SKIP_CLAUDE_DESKTOP:-}" && ( "$arch" == amd64 || "$arch" == arm64 ) ]] ;;
+    vscode) [[ -z "${SKIP_VSCODE:-}" ]] && { apt_gui_app_wanted code '' || apt_repo_is_configured "$VSCODE_APT_URI"; } ;;
+    kitware)
+      [[ "$DISTRO" == ubuntu && -n "$codename" ]] || return 1
+      { apt_package_installed kitware-archive-keyring && apt_repo_is_configured "$KITWARE_APT_URI"; } \
+        || curl -fsI "${KITWARE_APT_URI}dists/${codename}/Release" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
 }
 
 # Register every third-party archive, before a single package is fetched.
@@ -639,11 +743,10 @@ register_third_party_apt_repos() {
   apt_install_packages curl gnupg ca-certificates || return 1
 
   # --- git — ppa:git-core/ppa, the PPA git-scm.com names for Ubuntu. ---
-  if [[ "$DISTRO" == ubuntu ]] \
-     && ! find /etc/apt/sources.list.d -name 'git-core-ubuntu-ppa*' 2>/dev/null | grep -q .; then
+  if apt_archive_wanted git-ppa && ! apt_archive_configured git-ppa; then
     info "adding the Git maintainers' PPA (ppa:git-core/ppa)…"
     apt_install_candidate software-properties-common || return 1
-    if sudo "${APT_ENV[@]}" add-apt-repository -y --no-update ppa:git-core/ppa >/dev/null 2>&1; then
+    if sudo "${APT_ENV[@]}" add-apt-repository -y --no-update ppa:git-core/ppa </dev/null; then
       changed=1
     else
       warn "could not add ppa:git-core/ppa — the distribution Git will be used instead"
@@ -651,12 +754,10 @@ register_third_party_apt_repos() {
   fi
 
   # --- LibreOffice — the packaging team's PPA on Ubuntu. ---
-  if [[ -z "${SKIP_LIBREOFFICE:-}" && "$DISTRO" == ubuntu ]] \
-     && ! libreoffice_installed \
-     && ! find /etc/apt/sources.list.d -name 'libreoffice-ubuntu-ppa*' 2>/dev/null | grep -q .; then
+  if apt_archive_wanted libreoffice-ppa && ! apt_archive_configured libreoffice-ppa; then
     info "adding the LibreOffice PPA (ppa:libreoffice/ppa)…"
     apt_install_candidate software-properties-common || return 1
-    if sudo "${APT_ENV[@]}" add-apt-repository -y --no-update ppa:libreoffice/ppa >/dev/null 2>&1; then
+    if sudo "${APT_ENV[@]}" add-apt-repository -y --no-update ppa:libreoffice/ppa </dev/null; then
       changed=1
     else
       warn "could not add the LibreOffice PPA — the distribution package will be used instead"
@@ -682,16 +783,11 @@ register_third_party_apt_repos() {
   fi
 
   # --- kubectl — the Kubernetes project's archive (pkgs.k8s.io). ---
-  if [[ "$(vendor_command_state kubectl kubectl "$KUBERNETES_APT_URI" /usr/bin/kubectl)" != foreign ]]; then
+  if apt_archive_wanted kubernetes; then
     if kubernetes_uri=$(kubernetes_apt_uri) \
         && apt_trust_repo_key kubectl "$kubernetes_uri/Release.key" \
           "$KUBERNETES_KEYRING" "$KUBERNETES_KEY_FINGERPRINT"; then
-      previous_uri=$(awk '$1 == "deb" { print $(NF - 1) }' \
-        /etc/apt/sources.list.d/kubernetes.list 2>/dev/null || true)
-      if [[ "$previous_uri" != "$KUBERNETES_APT_URI/"* \
-            || ! "${previous_uri#"$KUBERNETES_APT_URI/"}" =~ ^v[0-9]+\.[0-9]+/deb$ ]]; then
-        previous_uri=''
-      fi
+      previous_uri=$(kubernetes_legacy_uri /etc/apt/sources.list.d/kubernetes.list)
       source_changed=$(apt_write_repo_sources /etc/apt/sources.list.d/kubernetes.sources \
         "$kubernetes_uri" / '' '' "$KUBERNETES_KEYRING" "$previous_uri") || return 1
       if [[ -n "$source_changed" ]]; then
@@ -703,7 +799,7 @@ register_third_party_apt_repos() {
     fi
   fi
 
-  if [[ "$(vendor_command_state google-cloud-cli gcloud "$GOOGLE_CLOUD_APT_URI" /usr/bin/gcloud)" != foreign ]] \
+  if apt_archive_wanted google-cloud \
      && apt_trust_repo_key 'Google Cloud CLI' "$GOOGLE_CLOUD_KEY_URL" \
         "$GOOGLE_CLOUD_KEYRING" "$GOOGLE_CLOUD_KEY_FINGERPRINT"; then
     # Google's kubectl package uses an epoch and otherwise wins over pkgs.k8s.io.
@@ -719,8 +815,7 @@ register_third_party_apt_repos() {
   fi
 
   # Probe the actual suite; never substitute another distribution's release.
-  if [[ -n "$codename" && ( "$arch" == amd64 || "$arch" == arm64 ) ]] \
-     && curl -fsI "$AZURE_CLI_APT_URI/dists/$codename/Release" >/dev/null 2>&1; then
+  if apt_archive_wanted azure-cli; then
     if apt_trust_repo_key 'Azure CLI' "$AZURE_CLI_KEY_URL" \
         "$AZURE_CLI_KEYRING" "$AZURE_CLI_KEY_FINGERPRINT"; then
       source_changed=$(apt_write_sources /etc/apt/sources.list.d/azure-cli.sources \
@@ -736,7 +831,7 @@ register_third_party_apt_repos() {
   fi
 
   # --- helm — helm.sh's current official archive (packages.buildkite.com). ---
-  if [[ "$(vendor_command_state helm helm "$HELM_APT_URI" /usr/bin/helm)" != foreign ]] \
+  if apt_archive_wanted helm \
      && apt_trust_repo_key helm "$HELM_KEY_URL" \
         "$HELM_KEYRING" "$HELM_KEY_FINGERPRINT"; then
     source_changed=$(apt_write_repo_sources /etc/apt/sources.list.d/helm-stable-debian.sources \
@@ -749,8 +844,7 @@ register_third_party_apt_repos() {
 
   # --- terraform — HashiCorp's archive (apt.releases.hashicorp.com). The
   #     hashicorp.list HashiCorp's instructions write is migrated when it matches. ---
-  if [[ -n "$codename" ]] \
-     && [[ "$(vendor_command_state terraform terraform "$HASHICORP_APT_URI" /usr/bin/terraform)" != foreign ]] \
+  if apt_archive_wanted hashicorp \
      && apt_trust_repo_key Terraform "$HASHICORP_KEY_URL" \
         "$HASHICORP_KEYRING" "$HASHICORP_KEY_FINGERPRINT"; then
     source_changed=$(apt_write_repo_sources /etc/apt/sources.list.d/hashicorp.sources \
@@ -762,8 +856,7 @@ register_third_party_apt_repos() {
   fi
 
   # --- Claude Desktop — Anthropic's archive (downloads.claude.ai). ---
-  if [[ -z "${SKIP_CLAUDE_DESKTOP:-}" ]] \
-     && [[ "$arch" == amd64 || "$arch" == arm64 ]]; then
+  if apt_archive_wanted claude-desktop; then
     if apt_trust_repo_key 'Claude Desktop' "$CLAUDE_DESKTOP_KEY_URL" \
         "$CLAUDE_DESKTOP_KEYRING" "$CLAUDE_DESKTOP_KEY_FINGERPRINT"; then
       source_changed=$(apt_write_repo_sources /etc/apt/sources.list.d/claude-desktop.sources \
@@ -780,8 +873,7 @@ register_third_party_apt_repos() {
   # --- Visual Studio Code — packages.microsoft.com/repos/code. ---
   # A source the code package wrote is kept, so setup and the package do not
   # take turns rewriting the same file.
-  if [[ -z "${SKIP_VSCODE:-}" ]] \
-     && { apt_gui_app_wanted code '' || apt_repo_is_configured "$VSCODE_APT_URI"; }; then
+  if apt_archive_wanted vscode; then
     if vscode_source_trusted; then
       ok "Visual Studio Code's apt source is signed by Microsoft's key"
     elif apt_trust_repo_key 'Visual Studio Code' "$VSCODE_KEY_URL" \
@@ -820,11 +912,11 @@ register_third_party_apt_repos() {
   # Probe whether Kitware publishes a suite for this Ubuntu release.
   local kitware_registered=''
   if [[ "$DISTRO" == ubuntu && -n "$codename" ]]; then
-    if apt_package_installed kitware-archive-keyring \
+    if ! apt_archive_wanted kitware; then
+      info "Kitware publishes no CMake archive for Ubuntu $codename — using the distribution package"
+    elif apt_package_installed kitware-archive-keyring \
        && apt_repo_is_configured "$KITWARE_APT_URI"; then
       kitware_registered=1  # its own keyring package owns the key and rotation
-    elif ! curl -fsI "${KITWARE_APT_URI}dists/${codename}/Release" >/dev/null 2>&1; then
-      info "Kitware publishes no CMake archive for Ubuntu $codename — using the distribution package"
     elif apt_trust_repo_key CMake "$KITWARE_KEY_URL" \
         "$KITWARE_KEYRING" "$KITWARE_KEY_FINGERPRINT"; then
       kitware_registered=1
@@ -939,21 +1031,31 @@ install_vendor_package() {
         warn "  install manually: $docs"
         return 0
       fi
-      apt_install_candidate "$pkg" || warn "  install manually: $docs"
+      apt_install_candidate "$pkg" || { warn "  install manually: $docs"; return 1; }
       ;;
   esac
+}
+
+locale_en_us_missing() {
+  ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$\|^en_US\.UTF-8$'
 }
 
 # Google Cloud's archive also publishes `kubectl`, versioned with an epoch that
 # outranks pkgs.k8s.io. GOOGLE_CLOUD_KUBECTL_PREFERENCES_FILE stops new installs
 # from it, but a host that already has that build keeps it and has no candidate
 # at all; apt only moves it to the declared minor as an explicit downgrade.
+# Prints "installed<TAB>target" for Google's build; target is empty without a replacement.
+kubectl_google_replacement() {
+  local installed
+  apt_package_installed kubectl || return 1
+  installed=$(dpkg-query -W -f='${Version}' kubectl 2>/dev/null) || return 1
+  apt_version_from_archive kubectl "$installed" "$GOOGLE_CLOUD_APT_URI" || return 1
+  printf '%s\t%s\n' "$installed" "$(apt_newest_from_archive kubectl "$KUBERNETES_APT_URI")"
+}
+
 kubectl_leave_google_build() {
   local installed target
-  apt_package_installed kubectl || return 0
-  installed=$(dpkg-query -W -f='${Version}' kubectl 2>/dev/null) || return 0
-  apt_version_from_archive kubectl "$installed" "$GOOGLE_CLOUD_APT_URI" || return 0
-  target=$(apt_newest_from_archive kubectl "$KUBERNETES_APT_URI")
+  IFS=$'\t' read -r installed target < <(kubectl_google_replacement) || return 0
   if [[ -z "$target" ]]; then
     warn "kubectl $installed comes from Google Cloud's archive and $KUBERNETES_APT_URI offers no replacement"
     return 1
@@ -1103,14 +1205,12 @@ stage_packages() {
     # APT_ENV makes this non-interactive (no debconf/needrestart prompts).
     sudo "${APT_ENV[@]}" "$PKGMGR" update || warn "apt update failed (continuing; installs may use a stale index)"
 
-    # 0. Ensure en_US.UTF-8 locale is generated. The dotfiles LANG guard
-    #    exports it, and perl warns on every start when LANG names a locale
-    #    that was never generated. Ubuntu server images generate it by
-    #    default; minimal images don't even install the `locales` package.
-    #    This is idempotent (locale-gen is a no-op for already-generated
-    #    locales; the sed is a no-op if the line is already uncommented).
-    if ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$\|^en_US\.UTF-8$'; then
-      info "generating en_US.UTF-8 locale (needed by the dotfiles LANG guard)…"
+    # 0. Generate en_US.UTF-8. SSH clients forward their LANG (macOS sends
+    #    en_US.UTF-8), and perl warns on every start when LANG names a locale
+    #    that was never generated. Minimal images do not even install the
+    #    `locales` package. locale-gen and the sed are no-ops once applied.
+    if locale_en_us_missing; then
+      info "generating the en_US.UTF-8 locale that SSH clients forward…"
       # Install the `locales` package first (absent on minimal images).
       if ! apt_package_installed locales; then
         apt_install_candidate locales || return 1
@@ -1119,7 +1219,7 @@ stage_packages() {
       if [[ -f /etc/locale.gen ]]; then
         sudo sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
       fi
-      sudo "${APT_ENV[@]}" locale-gen en_US.UTF-8 || warn "locale-gen en_US.UTF-8 failed"
+      sudo "${APT_ENV[@]}" locale-gen en_US.UTF-8 || { warn "locale-gen en_US.UTF-8 failed"; return 1; }
     else
       ok "en_US.UTF-8 locale already generated"
     fi
@@ -1206,15 +1306,15 @@ stage_packages() {
       warn "Node.js: the NodeSource ${NODE_MAJOR}.x archive is not configured — leaving ${node_installed:-no Node} in place"
       warn "  see https://github.com/nodesource/distributions"
     else
+      local node_note=''
       if [[ -n "$node_installed" && "$node_installed" != *nodesource* ]]; then
         info "replacing the distribution Node.js ($node_installed) with NodeSource ${NODE_MAJOR}.x…"
-        apt_report_removals install \
-          'they are distribution packages that depend on the build being replaced' \
-          nodejs
+        node_note='they are distribution packages that depend on the build being replaced'
       else
         info "installing Node.js ${NODE_MAJOR}.x (NodeSource apt repo)…"
       fi
-      install_nodesource_package || true
+      apt_report_removals install "$node_note" nodejs || return 1
+      install_nodesource_package || return 1
     fi
 
     # 5. GUI applications. Each is opt-out for a headless host.
@@ -1284,6 +1384,9 @@ stage_packages() {
       # decided by the version ruff reports against the version the project
       # published; the download is checked against GitHub's recorded digest.
       install_upstream_archive_tool ruff "ruff-${rust_triple}.tar.gz" "ruff-${rust_triple}/ruff"
+      # --- himalaya (CLI email client, not in apt). Kept current: its
+      #     completion interface changed between 1.x and 2.x. ---
+      install_upstream_archive_tool himalaya "himalaya.${zmx_arch}-linux.tgz" himalaya
 
       # --- toolbox commands this release's apt does not carry ---
       # Where apt has the package it owns the command; otherwise the upstream
@@ -1330,23 +1433,6 @@ stage_packages() {
         warn "yq and cosign publish no release for architecture '${dpkg_arch:-unknown}' — skipping"
         ;;
     esac
-
-    # --- himalaya (CLI email client, not in apt) — official install script ---
-    # Re-running the vendor script upgrades in place, so a host that has fallen
-    # behind is brought forward rather than left on whatever first landed. That
-    # is not cosmetic: himalaya changed its completion interface between 1.x
-    # and 2.x, and a host pinned on 1.2.0 had a shell integration that could no
-    # longer generate anything.
-    if upstream_artifact_needed himalaya "$HOME/.local/bin/himalaya" \
-        "$HOME/.local/bin/himalaya" --version; then
-      if curl -fsSL https://raw.githubusercontent.com/pimalaya/himalaya/master/install.sh 2>/dev/null \
-        | PREFIX="$HOME/.local" sh >/dev/null 2>&1; then
-        ok "himalaya $("$HOME/.local/bin/himalaya" --version 2>/dev/null | awk '{print $2}') → ~/.local/bin/himalaya"
-      else
-        warn "himalaya install script failed (skipped)"
-        return 1
-      fi
-    fi
 
     # Linux uv is installed by Astral's standalone installer in stage_toolchains.
 

@@ -69,6 +69,10 @@ macos_ssh_agent_socket() {
   local socket=""
   if command -v launchctl >/dev/null 2>&1; then
     socket=$(launchctl getenv SSH_AUTH_SOCK 2>/dev/null || true)
+    # An SSH session sees no GUI-domain environment, but the agent's own
+    # launchd job still names its socket.
+    [[ -n "$socket" ]] || socket=$(launchctl print "gui/$(id -u)/com.openssh.ssh-agent" 2>/dev/null \
+      | awk '$1 == "SSH_AUTH_SOCK" && $2 == "=>" { print $3; exit }')
   fi
   if [[ -z "$socket" && -z "${SSH_CONNECTION:-}" ]]; then
     socket=${SSH_AUTH_SOCK:-}

@@ -237,8 +237,8 @@ zshrc_semantically_compliant() {
       /bin/zsh -dfc '
         source "$HOME/.zshenv"
         source "$1"
-        [[ "$EDITOR" == nano ]]
-        (( $+functions[y] && $+functions[ds] && $+functions[s] && $+functions[ks] ))
+        [[ "$EDITOR" == nano ]] &&
+          (( $+functions[y] && $+functions[ds] && $+functions[s] && $+functions[ks] ))
       ' zsh "$dst" >/dev/null 2>&1; then
     shell_legacy_ds_converge "$src" "$dst" "$mode" zsh || return 1
     CONFIG_MERGE_ACTION=${CONFIG_MERGE_ACTION:-kept}
@@ -332,26 +332,32 @@ merge_settings_json() {
   return "$status"
 }
 
+# The shipped deny rules are added where the user has no rule for that command;
+# under CONFIG_ADOPT they replace the user's.
 merge_opencode_settings() {
-  local src="$1" dst="$2" mode="$3" tmp
+  local src="$1" dst="$2" mode="$3" tmp adopt=''
   command -v jq >/dev/null 2>&1 || return 1
   jq empty "$src" >/dev/null 2>&1 || return 1
+  config_adopt_requested "$dst" && adopt=adopt
   tmp=$(mktemp "${TMPDIR:-/tmp}/opencode-settings.XXXXXX") || return 1
   if ! jq -e '
       (has("permissions") | not) and
       (.permission // {} | type) == "object" and
       (.permission.bash // {} | type) == "object"
     ' "$dst" >/dev/null 2>&1; then
-    if ! config_jsonc merge "$dst" "$src" > "$tmp"; then
+    if ! config_jsonc merge "$dst" "$src" ${adopt:+"$adopt"} > "$tmp"; then
       rm -f "$tmp"
       return 1
     fi
-  elif ! jq -s '
+  elif ! jq -s --arg adopt "$adopt" '
       .[0] as $old | .[1] as $new |
+      ($old.permission.bash // {}) as $mine |
+      ($new.permission.bash // {}) as $shipped |
       $old |
       if has("$schema") then . else . + {"$schema": $new["$schema"]} end |
       .permission = (($old.permission // {}) + {
-        bash: (($old.permission.bash // {}) + ($new.permission.bash // {}))
+        bash: (if $adopt == "" then $mine + ($shipped | with_entries(select(.key as $k | $mine | has($k) | not)))
+               else $mine + $shipped end)
       })
     ' "$dst" "$src" > "$tmp"; then
     rm -f "$tmp"
@@ -698,7 +704,7 @@ remove_legacy_tmux_config() {
   [[ -e "$dst" || -L "$dst" ]] || return 0
   if [[ -L "$dst" ]]; then
     case "$(readlink "$dst")" in
-      workspace-setup/*|*/workspace-setup/*|workspace-setup|*/workspace-setup) ;;
+      workspace-setup/dotfiles/*|*/workspace-setup/dotfiles/*) ;;
       *) warn "preserving user-owned tmux config: $dst"; return 0 ;;
     esac
     if [[ -e "$dst" ]] && ! config_file_is_known dotfiles/tmux.conf "$dst"; then

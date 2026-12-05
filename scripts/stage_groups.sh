@@ -4,13 +4,31 @@
 # exist means the subsystem is not installed, and creating it would hand out a
 # GID the eventual package expects to own.
 
+# The defined device groups the user database does not list <user> in, one per
+# line. The database, not the session: id reports the groups granted at login.
+device_groups_unresolved() {
+  local group
+  for group in "${WORKSTATION_GROUPS[@]}"; do
+    getent group "$group" >/dev/null 2>&1 || continue
+    getent group "$group" | awk -F: -v u="$1" '
+      { n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] == u) found = 1 }
+      END { exit found ? 0 : 1 }' || printf '%s\n' "$group"
+  done
+}
+
+device_group_user() {
+  local user
+  user=$(id -un) || return 1
+  [[ "$user" == root ]] && user="${SUDO_USER:-$user}"
+  [[ -n "$user" && "$user" != root ]] || return 1
+  printf '%s\n' "$user"
+}
+
 stage_groups() {
   [[ "$OS_KIND" == linux ]] || { ok "group membership is a Linux concern"; return 0; }
 
   local target
-  target=$(id -un) || return 1
-  [[ "$target" == root ]] && target="${SUDO_USER:-$target}"
-  [[ -n "$target" && "$target" != root ]] || {
+  target=$(device_group_user) || {
     warn "no unprivileged user to add to device groups"
     return 0
   }
@@ -39,17 +57,11 @@ stage_groups() {
     warn "re-login for the new group membership to take effect (${joined[*]})"
   fi
 
-  # Check the database, not the current session, so a re-run after logging
-  # back in does not contradict what the previous run reported.
-  local unresolved=()
-  for group in "${WORKSTATION_GROUPS[@]}"; do
-    getent group "$group" >/dev/null 2>&1 || continue
-    getent group "$group" | awk -F: -v u="$target" '
-      { n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] == u) found = 1 }
-      END { exit found ? 0 : 1 }' || unresolved+=("$group")
-  done
-  if ((${#unresolved[@]})); then
-    warn "not a member of: ${unresolved[*]}"
+  local unresolved
+  unresolved=$(device_groups_unresolved "$target")
+  if [[ -n "$unresolved" ]]; then
+    warn "not a member of: $(printf '%s\n' "$unresolved" | paste -sd' ' -)"
+    return 1
   else
     ok "device group membership complete"
   fi

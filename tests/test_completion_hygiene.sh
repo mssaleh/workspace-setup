@@ -37,8 +37,8 @@ chmod +x "$TEST_TMP/bin/himalaya"
 output=$(env -i HOME="$TEST_TMP" PATH="$TEST_TMP/bin:/usr/bin:/bin" \
   /bin/bash --noprofile --norc -c \
   '. "$1" && complete -p himalaya' bash "$LOADER" 2>&1)
-[[ "$output" == *'complete '*'himalaya'* ]]
-[[ "$output" != *'successfully generated'* ]]
+[[ "$output" == *'complete '*'himalaya'* ]] || exit 1
+[[ "$output" != *'successfully generated'* ]] || exit 1
 
 # Without himalaya on PATH the loader reports failure — bash-completion then
 # falls back to default completion — and stays silent.
@@ -48,7 +48,7 @@ if output=$(env -i HOME="$TEST_TMP" PATH=/usr/bin:/bin \
   printf 'FAIL: loader claimed success with no himalaya on PATH\n' >&2
   exit 1
 fi
-[[ -z "$output" ]]
+[[ -z "$output" ]] || exit 1
 
 # ~/.bashrc must put himalaya on the compat ignore list for every interactive
 # shell. Asserted through a real interactive bash rather than by grepping the
@@ -60,7 +60,7 @@ cp "$TEST_ROOT/dotfiles/bashrc" "$TEST_TMP/home/.bashrc"
 ignore=$(env -i HOME="$TEST_TMP/home" USER=test PATH=/usr/bin:/bin:/usr/sbin:/sbin \
   /bin/bash --noprofile --norc -i -c \
   '. "$HOME/.bashrc"; printf "%s\n" "${BASH_COMPLETION_COMPAT_IGNORE:-unset}"' 2>/dev/null)
-[[ "$ignore" == *himalaya* ]]
+[[ "$ignore" == *himalaya* ]] || exit 1
 
 # Where this host's bash-completion knows the ignore list (2.12+), prove it
 # end to end: a compat directory holding the corrupt himalaya file plus a
@@ -79,7 +79,7 @@ if [[ -r "$bc_entry" ]] && grep -q BASH_COMPLETION_COMPAT_IGNORE "$bc_entry"; th
     /bin/bash --noprofile --norc -i -c \
     '. "$HOME/.bashrc"; printf "%s\n" "${_COMPAT_SIBLING_LOADED:-missing}"' \
     2>"$TEST_TMP/probe.err")
-  [[ "$probe" == 1 ]]
+  [[ "$probe" == 1 ]] || exit 1
   if grep -F 'bash_completion.d' "$TEST_TMP/probe.err"; then
     printf 'FAIL: the corrupt compat file was still sourced\n' >&2
     exit 1

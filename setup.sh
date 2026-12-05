@@ -7,6 +7,7 @@
 #   # or, from a clone:
 #   bash setup.sh
 #   bash setup.sh host
+#   bash setup.sh plan
 #   bash setup.sh agents --dry-run
 #
 # This script is fully idempotent — safe to re-run. The downloaded payload is
@@ -19,8 +20,7 @@
 #   SKIP_FONT  — set to 1 to skip graphical workstation features (Nerd Font,
 #                Kitty, and on macOS GUI applications + Apple Terminal profile).
 #                xterm-kitty terminfo remains a non-GUI SSH requirement.
-#                Retained as a compatibility umbrella. The narrower controls
-#                below are macOS-only; Linux keeps this existing umbrella.
+#                The narrower controls below are macOS-only.
 #   HOST_PROFILE — workstation (default) or headless. A headless profile sets
 #                the platform's graphical SKIP_* controls; on Linux those are
 #                fonts + kitty, Flatpak and desktop apps, plus SKIP_SSH and
@@ -83,10 +83,11 @@ set -euo pipefail
 
 setup_usage() {
   cat <<'USAGE'
-Usage: bash setup.sh [host | agents [OPTIONS]]
+Usage: bash setup.sh [host | plan | agents [OPTIONS]]
 
   (no command)  Provision the host, verify it, then synchronize coding agents.
   host          Provision and verify the host only.
+  plan          List what a run would install, upgrade, remove, or register, changing nothing.
   agents        Synchronize instructions, skills, MCP servers, and plugins without provisioning.
   --help        Show this help without changing the host.
 
@@ -102,7 +103,7 @@ USAGE
 
 SETUP_SCOPE=all
 case "${1:-}" in
-  agents|host) SETUP_SCOPE=$1; shift ;;
+  agents|host|plan) SETUP_SCOPE=$1; shift ;;
   -h|--help) setup_usage; exit 0 ;;
   '') ;;
   *) printf 'workspace-setup: unknown command: %s\n' "$1" >&2; setup_usage >&2; exit 2 ;;
@@ -119,15 +120,9 @@ fi
 # that case. When run from a clone, $0 is the path to setup.sh inside the repo.
 
 repo_dir() {
-  if [[ -n "${REPO_DIR:-}" ]]; then
-    printf '%s\n' "${REPO_DIR}"
-    return
-  fi
-  # Resolve from script location (works when run from a clone)
-  local dir
-  dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-  REPO_DIR="$dir"
-  printf '%s\n' "${REPO_DIR}"
+  # From the script's location when run from a clone.
+  [[ -n "${REPO_DIR:-}" ]] || REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+  printf '%s\n' "$REPO_DIR"
 }
 
 # _setup_fetch <url> <destination> — retrieve the payload archive.
@@ -215,6 +210,9 @@ if [[ -z "${BASH_SOURCE[0]:-}" ]] || [[ ! -f "$(dirname "${BASH_SOURCE[0]:-$0}")
   fi
   cd "${REPO_DIR}"
 fi
+# Resolved once, as an absolute path, before anything changes directory.
+REPO_DIR=$(repo_dir)
+export REPO_DIR
 
 # shellcheck disable=SC1091
 . "$(repo_dir)/lib/log.sh"
@@ -239,8 +237,6 @@ trap setup_exit EXIT
 detect_os
 
 if [[ "$SETUP_SCOPE" == agents ]]; then
-  REPO_DIR=$(repo_dir)
-  export REPO_DIR
   "$BASH" "$REPO_DIR/scripts/sync_agents.sh" "$@" < /dev/null
   exit 0
 fi
@@ -282,6 +278,7 @@ fi
 . "$(repo_dir)/scripts/stage_postflight.sh"
 . "$(repo_dir)/scripts/stage_apparmor.sh"
 . "$(repo_dir)/scripts/stage_agents.sh"
+. "$(repo_dir)/scripts/plan.sh"
 
 # Keep macOS-only definitions out of Linux processes entirely. Besides making
 # the current boundary explicit, this prevents a future top-level initializer
@@ -367,6 +364,13 @@ main() {
   else
     apply_linux_host_profile
     info "OS=$OS_KIND  DISTRO=$DISTRO  PKGMGR=$PKGMGR  HOST_PROFILE=$HOST_PROFILE"
+  fi
+
+  if [[ "$SETUP_SCOPE" == plan ]]; then
+    setup_plan
+    plan_section "agents (bash setup.sh agents --dry-run)"
+    "$BASH" "$REPO_DIR/scripts/sync_agents.sh" --dry-run < /dev/null
+    return 0
   fi
 
   if [[ "$OS_KIND" == macos ]]; then

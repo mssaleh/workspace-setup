@@ -17,23 +17,22 @@ rosetta_installed() {
   [[ -d /Library/Apple/usr/libexec/oah ]]
 }
 
+# The release and its asset come from github.com's redirect and release view,
+# not the rate-limited API (see upstream_latest_tag).
 install_apple_container_pkg() {
-  local tmp release_json pkg pkg_url signature
+  local tmp tag pkg pkg_url signature
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/apple-container.XXXXXX") || return 1
-  release_json="$tmp/release.json"
   pkg="$tmp/container-installer.pkg"
 
   info "resolving the latest Apple Container signed package…"
-  if ! curl --proto '=https' -fsSL \
-      https://api.github.com/repos/apple/container/releases/latest \
-      -o "$release_json"; then
+  if ! tag=$(upstream_latest_tag apple/container); then
     warn "could not query the official Apple Container release"
     rm -rf "$tmp"
     return 1
   fi
-  pkg_url=$(jq -er \
-    '[.assets[] | select(.name | endswith("-installer-signed.pkg"))][0].browser_download_url' \
-    "$release_json" 2>/dev/null || true)
+  pkg_url=$(curl --proto '=https' -fsSL "https://github.com/apple/container/releases/expanded_assets/$tag" 2>/dev/null \
+    | grep -oE 'href="/apple/container/releases/download/[^"]*-installer-signed\.pkg"' | head -1 \
+    | sed 's#^href="#https://github.com#; s#"$##')
   case "$pkg_url" in
     https://github.com/apple/container/releases/download/*) ;;
     *)
@@ -77,13 +76,6 @@ install_apple_container_pkg() {
 stage_container() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
 
-  case "$(uname -m)" in
-    arm64|aarch64) ;;
-    *)
-      warn "Apple Container requires Apple silicon; found $(uname -m)"
-      return 1
-      ;;
-  esac
   local container_bin installed published state conflicting_container
   container_bin=$(apple_container_bin 2>/dev/null || true)
   conflicting_container=$(command -v container 2>/dev/null || true)

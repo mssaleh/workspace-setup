@@ -118,6 +118,13 @@ repo_dir() { printf '%s\n' "$REPO_DIR"; }
 out=$(stage_agents 2>&1); status=$?
 assert_eq "the provisioning stage runs the agent worker" "$status" "0"
 assert_contains "the provisioning stage reads converged agent state" "$out" "converged — nothing to change"
+# Pass options come from the command line, never from the environment.
+printf 'acme/extra\tbeta\tselect\n' >> "$MANIFEST_DIR/skills.tsv"
+"$REPO_DIR/setup.sh" agents --only skills >/dev/null 2>&1
+printf 'acme/pack\talpha\tselect\n' > "$MANIFEST_DIR/skills.tsv"
+out=$(export PRUNE_SKILLS=1 DRY_RUN=1; stage_agents 2>&1)
+assert_absent "an exported DRY_RUN does not make a full run a dry run" "$out" "dry run — no configuration changes"
+assert_eq "an exported PRUNE_SKILLS does not prune" "$([[ -f "$AGENTS_STORE/beta/SKILL.md" ]] && echo kept)" kept
 out=$(MANIFEST_DIR="$root/absent-manifests" stage_agents 2>&1); status=$?
 assert_eq "the provisioning stage propagates agent failure" "$status" "1"
 assert_contains "the provisioning stage reports the missing manifest" "$out" "cannot read manifest:"

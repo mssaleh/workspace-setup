@@ -60,25 +60,18 @@ diskutil() {
 }
 spctl() { [[ "$fixture_failure" != signature ]]; }
 
-[[ "$(macos_app_download_url visual-studio-code)" == */darwin-arm64/stable ]]
-fixture_arch=x86_64
-[[ "$(macos_app_download_url visual-studio-code)" == */darwin/stable ]]
-[[ "$(macos_app_download_url libreoffice)" == */26.8.2/mac/x86-64/LibreOffice_26.8.2_MacOS_x86-64.dmg ]]
-fixture_arch=arm64
-[[ "$(macos_app_download_url libreoffice)" == */26.8.2/mac/aarch64/LibreOffice_26.8.2_MacOS_aarch64.dmg ]]
-[[ "$(macos_app_download_url claude)" == https://downloads.claude.ai/releases/darwin/universal/4.0.1/Claude.zip ]]
-[[ "$(macos_app_download_url maccy)" == https://github.com/p0deje/Maccy/releases/latest/download/Maccy.app.zip ]]
-[[ "$(macos_app_download_url google-chrome)" == https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg ]]
-[[ "$(macos_app_download_url chatgpt)" == "$CHATGPT_MACOS_DOWNLOAD_URL" ]]
-fixture_arch=x86_64
-if macos_app_download_url chatgpt >/dev/null 2>&1; then exit 1; fi
-fixture_arch=arm64
+[[ "$(macos_app_download_url visual-studio-code)" == */darwin-arm64/stable ]] || exit 1
+[[ "$(macos_app_download_url libreoffice)" == */26.8.2/mac/aarch64/LibreOffice_26.8.2_MacOS_aarch64.dmg ]] || exit 1
+[[ "$(macos_app_download_url claude)" == https://downloads.claude.ai/releases/darwin/universal/4.0.1/Claude.zip ]] || exit 1
+[[ "$(macos_app_download_url maccy)" == https://github.com/p0deje/Maccy/releases/latest/download/Maccy.app.zip ]] || exit 1
+[[ "$(macos_app_download_url google-chrome)" == https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg ]] || exit 1
+[[ "$(macos_app_download_url chatgpt)" == "$CHATGPT_MACOS_DOWNLOAD_URL" ]] || exit 1
 
 install_macos_app visual-studio-code >/dev/null
-[[ -d "$TEST_TMP/Applications/Visual Studio Code.app/Contents/MacOS" ]]
+[[ -d "$TEST_TMP/Applications/Visual Studio Code.app/Contents/MacOS" ]] || exit 1
 : > "$calls"
 install_macos_app visual-studio-code >/dev/null
-[[ ! -s "$calls" ]]
+[[ ! -s "$calls" ]] || exit 1
 
 fixture_app=LibreOffice.app
 install_macos_app libreoffice >/dev/null
@@ -91,20 +84,20 @@ for fixture_failure in download attach signature; do
     printf 'FAIL: %s failure installed LibreOffice\n' "$fixture_failure" >&2
     exit 1
   fi
-  [[ ! -e "$TEST_TMP/Applications/LibreOffice.app" ]]
+  [[ ! -e "$TEST_TMP/Applications/LibreOffice.app" ]] || exit 1
   [[ "$fixture_failure" != signature ]] || grep -Fxq eject "$calls"
 done
 fixture_failure=''
 fixture_app=Claude.app
 install_macos_app claude >/dev/null
-[[ -d "$TEST_TMP/Applications/Claude.app/Contents/MacOS" ]]
+[[ -d "$TEST_TMP/Applications/Claude.app/Contents/MacOS" ]] || exit 1
 
 fixture_app=Maccy.app
 install_macos_app maccy >/dev/null
-[[ -d "$TEST_TMP/Applications/Maccy.app/Contents/MacOS" ]]
+[[ -d "$TEST_TMP/Applications/Maccy.app/Contents/MacOS" ]] || exit 1
 : > "$calls"
 install_macos_app maccy >/dev/null
-[[ ! -s "$calls" ]]
+[[ ! -s "$calls" ]] || exit 1
 
 # The SDK installer receives explicit noninteractive, profile-preserving flags.
 mkdir -p "$TEST_TMP/payload/google-cloud-sdk/bin"
@@ -130,14 +123,14 @@ SH
 tar -czf "$TEST_TMP/sdk.tar.gz" -C "$TEST_TMP/payload" google-cloud-sdk
 printf 'user shell settings\n' > "$HOME/.zshrc"
 install_google_cloud_macos >/dev/null
-[[ "$HOME/.local/bin/gcloud" -ef "$HOME/.local/share/google-cloud-sdk/bin/gcloud" ]]
-[[ "$HOME/.local/bin/git-credential-gcloud" -ef "$HOME/.local/share/google-cloud-sdk/bin/git-credential-gcloud.sh" ]]
-[[ "$(cat "$HOME/.zshrc")" == 'user shell settings' ]]
+[[ "$HOME/.local/bin/gcloud" -ef "$HOME/.local/share/google-cloud-sdk/bin/gcloud" ]] || exit 1
+[[ "$HOME/.local/bin/git-credential-gcloud" -ef "$HOME/.local/share/google-cloud-sdk/bin/git-credential-gcloud.sh" ]] || exit 1
+[[ "$(cat "$HOME/.zshrc")" == 'user shell settings' ]] || exit 1
 : > "$calls"
 install_google_cloud_macos >/dev/null
-[[ ! -s "$calls" ]]
+[[ ! -s "$calls" ]] || exit 1
 
-[[ "$(cat "$GCLOUD_TEST_CALLS")" == "$(printf 'components update --quiet\n--version\ncomponents update --quiet\n--version')" ]]
+[[ "$(cat "$GCLOUD_TEST_CALLS")" == "$(printf 'components update --quiet\n--version\ncomponents update --quiet\n--version')" ]] || exit 1
 
 # An Azure formula migrates only after its replacement is downloadable.
 PKGMGR=brew
@@ -170,11 +163,11 @@ ensure_xterm_kitty_terminfo() { :; }
 remove_legacy_tmux() { :; }
 stage_command_providers() { :; }
 stage_packages >/dev/null
-[[ "$fixture_formula" == 0 && "$fixture_cask" == 1 ]]
-[[ "$(sed -n '/^fetch /p; /^uninstall /p; /^install --cask /p' "$calls")" == $'fetch --cask azure-cli\nuninstall --formula azure-cli\ninstall --cask azure-cli' ]]
+[[ "$fixture_formula" == 0 && "$fixture_cask" == 1 ]] || exit 1
+[[ "$(sed -n '/^fetch /p; /^uninstall /p; /^install --cask /p' "$calls")" == $'fetch --cask azure-cli\nuninstall --formula azure-cli\ninstall --cask azure-cli' ]] || exit 1
 fixture_formula=1 fixture_cask=0 fixture_failure=fetch
 if stage_packages >/dev/null 2>&1; then exit 1; fi
-[[ "$fixture_formula" == 1 && "$fixture_cask" == 0 ]]
+[[ "$fixture_formula" == 1 && "$fixture_cask" == 0 ]] || exit 1
 
 # Every declared formula resolves current versions on a normal rerun.
 fixture_failure=''

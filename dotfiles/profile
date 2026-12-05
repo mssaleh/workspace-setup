@@ -44,10 +44,11 @@ _profile_append() {
 }
 
 _profile_brew=
-case "$(uname -s):$(uname -m)" in
-  Darwin:arm64|Darwin:aarch64) _profile_candidates='/opt/homebrew/bin/brew /usr/local/bin/brew' ;;
-  Darwin:*)                   _profile_candidates='/usr/local/bin/brew /opt/homebrew/bin/brew' ;;
-  *)                          _profile_candidates='/home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew /opt/homebrew/bin/brew' ;;
+# macOS 27 runs only on Apple silicon, where Homebrew lives in /opt/homebrew.
+_profile_os=$(uname -s)
+case "$_profile_os" in
+  Darwin) _profile_candidates='/opt/homebrew/bin/brew /usr/local/bin/brew' ;;
+  *)      _profile_candidates='/home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew /opt/homebrew/bin/brew' ;;
 esac
 # shellcheck disable=SC2086 # fixed, space-delimited absolute path candidates
 for _profile_candidate in $_profile_candidates; do
@@ -81,11 +82,11 @@ esac
 _profile_append "$NPM_PACKAGES/bin"
 export NPM_PACKAGES NODE_PATH
 
-# opencode's installer — see the matching block in ~/.bashrc.
-_profile_append "$HOME/.opencode/bin"
+# opencode's installer on Linux — see the matching block in ~/.bashrc.
+[ "$_profile_os" = Darwin ] || _profile_append "$HOME/.opencode/bin"
 
 export PATH
-unset _profile_brew _profile_candidate _profile_candidates _profile_wanted _profile_new _profile_old_ifs _profile_had_noglob _profile_entry
+unset _profile_os _profile_brew _profile_candidate _profile_candidates _profile_wanted _profile_new _profile_old_ifs _profile_had_noglob _profile_entry
 unset -f _profile_prepend 2>/dev/null || true
 unset -f _profile_append 2>/dev/null || true
 

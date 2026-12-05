@@ -23,17 +23,17 @@ curl() {
     *) return 22 ;;
   esac
 }
-[[ "$(upstream_release_asset_sha256 fixture/project v1 archive.tar.gz)" == "$expected" ]]
+[[ "$(upstream_release_asset_sha256 fixture/project v1 archive.tar.gz)" == "$expected" ]] || exit 1
 if grep -q 'api.github.com' "$scratch/requests"; then exit 1; fi
 sidecar='not a digest'
-[[ "$(upstream_release_asset_sha256 fixture/project v1 archive.tar.gz)" == "$expected" ]]
+[[ "$(upstream_release_asset_sha256 fixture/project v1 archive.tar.gz)" == "$expected" ]] || exit 1
 sidecar=''
 api_status=22
 web_digest='<clipboard-copy aria-label="Copy to clipboard digest for other.tar.gz" value="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">'
 if upstream_fetch_verified_asset fixture/project v1 archive.tar.gz "$scratch/artifact"; then exit 1; fi
-[[ ! -e "$scratch/artifact" ]]
+[[ ! -e "$scratch/artifact" ]] || exit 1
 web_digest='<clipboard-copy aria-label="Copy to clipboard digest for archive.tar.gz" value="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">'
-[[ "$(upstream_release_asset_sha256 fixture/project v1 archive.tar.gz)" == "$expected" ]]
+[[ "$(upstream_release_asset_sha256 fixture/project v1 archive.tar.gz)" == "$expected" ]] || exit 1
 web_digest='<clipboard-copy aria-label="Copy to clipboard digest for archive.tar.gz" value="sha256:abc">'
 if upstream_release_asset_sha256 fixture/project v1 archive.tar.gz; then exit 1; fi
 
@@ -80,5 +80,5 @@ if install_upstream_archive_tool fixture archive.tar.gz fixture; then
   printf 'FAIL: failed archive upgrade returned success\n' >&2
   exit 1
 fi
-[[ "$(cat "$HOME/.local/bin/fixture")" == original ]]
+[[ "$(cat "$HOME/.local/bin/fixture")" == original ]] || exit 1
 printf 'upstream download tests: ok\n'

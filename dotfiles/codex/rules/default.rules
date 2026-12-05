@@ -3,7 +3,7 @@
 # NOT use Homebrew to install, remove, upgrade, tap, or otherwise mutate
 # user-level packages. Dev dependencies belong in containers with mounted
 # volumes, never as user-level package-manager services or scattered home data.
-# folder. Rules use the Starlark-based prefix_rule() format documented at
+# Rules use the Starlark-based prefix_rule() format documented at
 # https://developers.openai.com/codex/agent-configuration/rules
 #
 # Decision precedence (most restrictive wins): forbidden > prompt > allow.

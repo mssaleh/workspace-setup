@@ -49,6 +49,11 @@ ln -sfn "$AGENTS_STORE/ghost" "$CODEX_HOME/skills/ghost"
 out=$(skills_mirror 2>&1)
 assert_contains "mirror reports the dangling link" "$out" "removing dangling link ghost"
 assert_missing  "dangling link is gone" "$CODEX_HOME/skills/ghost"
+# Earlier tooling wrote store links with a trailing slash.
+ln -sfn "$AGENTS_STORE/ghost/" "$CODEX_HOME/skills/ghost"
+assert_contains "verification reports a slash-terminated dangling link" "$(verify_mirrors 2>&1)" "codex: dangling links: ghost"
+skills_mirror >/dev/null 2>&1
+assert_missing  "and the mirror removes it" "$CODEX_HOME/skills/ghost"
 
 # --- drift 3: a skill dropped from the manifest ---
 printf '# test\nacme/pack\talpha\tselect\nacme/solo/deep\tgamma\twhole\nacme/extra\tdelta\tselect\n' > "$MANIFEST_DIR/skills.tsv"
@@ -147,7 +152,7 @@ acme/new-pack=newcomer"
 printf 'acme/new-pack\t*\twhole\n' >> "$MANIFEST_DIR/skills.tsv"
 out=$(verify_store 2>&1)
 assert_contains "verification catches an uninstalled collection" "$out" "whole source acme/new-pack has not been fetched"
-out=$(DRY_RUN=1 "$REPO_DIR/setup.sh" agents --only skills 2>&1)
+out=$("$REPO_DIR/setup.sh" agents --dry-run --only skills 2>&1)
 assert_contains "a collection dry run plans the source" "$out" "acme/new-pack: fetching all skills"
 assert_missing "a collection dry run creates no payload" "$AGENTS_STORE/newcomer"
 export SKILLS_STUB_PROVIDES="acme/solo/deep=gamma
@@ -242,6 +247,77 @@ out=$(skills_report_shadowing 2>&1)
 assert_contains "a separate copy beside the store is reported" "$out" \
   "opencode: $XDG_CONFIG_HOME/opencode/skills has its own copies of store skills, which it also loads: alpha"
 assert_absent "a link into the store is not a copy" "$out" "antigravity"
+
+# --- a prune removes links other agents hold to the pruned skill ---
+# skills 1.10.1 links Antigravity's directory relative to the store.
+cp "$MANIFEST_DIR/skills.tsv" "$root/skills.before"
+printf 'acme/gone\tgone\tselect\n' >> "$MANIFEST_DIR/skills.tsv"
+skills_install >/dev/null 2>&1
+ln -s ../../../.agents/skills/gone "$HOME/.gemini/config/skills/gone"
+cp "$root/skills.before" "$MANIFEST_DIR/skills.tsv"
+out=$(DRY_RUN=1; PRUNE_SKILLS=1; { skills_prune; skills_mirror; skills_sweep_store_links; verify_mirrors; } 2>&1)
+assert_contains "the dry run plans removing the link" "$out" "antigravity: removing the link to removed skill gone"
+assert_absent "and verification counts it as planned" "$out" "links to removed skills"
+assert_link "the dry run keeps the link" "$HOME/.gemini/config/skills/gone"
+out=$(PRUNE_SKILLS=1; { skills_prune; skills_mirror; skills_sweep_store_links; verify_mirrors; } 2>&1)
+assert_missing "the prune removes the link" "$HOME/.gemini/config/skills/gone"
+assert_link "a link to a declared skill stays" "$HOME/.gemini/config/skills/delta"
+assert_absent "verification finds no link to a removed skill" "$out" "links to removed skills"
+
+# --- a skill the CLI keeps while reporting success is a problem ---
+printf 'acme/sticky\tsticky\tselect\n' >> "$MANIFEST_DIR/skills.tsv"
+skills_install >/dev/null 2>&1
+cp "$root/skills.before" "$MANIFEST_DIR/skills.tsv"
+out=$(export SKILLS_STUB_KEEP=sticky; PRUNE_SKILLS=1 skills_prune 2>&1)
+assert_contains "the kept skill is reported" "$out" "the skills CLI kept these undeclared skills: sticky"
+PRUNE_SKILLS=1 skills_prune >/dev/null 2>&1
+
+# --- spaces beside the commas are not part of a name ---
+printf 'acme/spaced\tspaced-one, spaced-two\tselect\n' >> "$MANIFEST_DIR/skills.tsv"
+skills_install >/dev/null 2>&1
+assert_eq "each spaced name installs" "$(store_skill_names | grep -c '^spaced-')" 2
+out=$(verify_store 2>&1)
+assert_absent "and verifies" "$out" "declared skills missing"
+cp "$root/skills.before" "$MANIFEST_DIR/skills.tsv"
+PRUNE_SKILLS=1 skills_prune >/dev/null 2>&1
+
+# --- a row switched to another publisher is fetched from it ---
+sed 's#^acme/extra\tdelta#acme/fork\tdelta#' "$root/skills.before" > "$MANIFEST_DIR/skills.tsv"
+out=$(verify_store 2>&1)
+assert_contains "verification reports the other source" "$out" \
+  "declared skills the lock records from another source: delta (declared from acme/fork, recorded from acme/extra/skills/delta/SKILL.md)"
+out=$(skills_install 2>&1)
+assert_contains "a plain run fetches it from the declared source" "$out" "acme/fork: fetching delta, which the lock records from another source"
+assert_absent "and then verifies" "$(verify_store 2>&1)" "another source"
+cp "$root/skills.before" "$MANIFEST_DIR/skills.tsv"; skills_install >/dev/null 2>&1
+
+# --- a moved repository is recorded under its new name, which the row must use ---
+printf 'acme/moved\tmoved\tselect\n' >> "$MANIFEST_DIR/skills.tsv"
+out=$(export SKILLS_STUB_CANONICAL='acme/moved=acme/current'; skills_install 2>&1)
+assert_contains "the recorded name is reported" "$out" \
+  "the lock records moved from acme/current/skills/moved/SKILL.md, not acme/moved"
+cp "$root/skills.before" "$MANIFEST_DIR/skills.tsv"
+PRUNE_SKILLS=1 skills_prune >/dev/null 2>&1
+
+# --- a store skill linked to a working copy is mirrored and survives --update ---
+mkdir -p "$root/work/delta"; printf -- '---\nname: delta\n---\nworking copy\n' > "$root/work/delta/SKILL.md"
+rm -rf "$AGENTS_STORE/delta"; ln -s "$root/work/delta" "$AGENTS_STORE/delta"
+rm -f "$CLAUDE_HOME/skills/delta"
+skills_mirror >/dev/null 2>&1
+assert_link "the linked skill is mirrored" "$CLAUDE_HOME/skills/delta"
+out=$(UPDATE_SKILLS=1 skills_install 2>&1)
+assert_contains "--update keeps the link" "$out" "kept delta linked to $root/work/delta"
+assert_eq "the store still serves the working copy" "$(sed -n 4p "$AGENTS_STORE/delta/SKILL.md")" "working copy"
+rm -f "$AGENTS_STORE/delta"; skills_install >/dev/null 2>&1
+
+# --- a hand-made skill sharing a declared skill's directory is kept aside ---
+rm -rf "$AGENTS_STORE/delta"; mkdir -p "$AGENTS_STORE/delta"
+printf -- '---\nname: delta-local\n---\nmine\n' > "$AGENTS_STORE/delta/SKILL.md"
+PRUNE_SKILLS=1 skills_prune >/dev/null 2>&1
+lock_del_delta=$(grep -vx delta "$SANDBOX/state/lock"); printf '%s\n' "$lock_del_delta" > "$SANDBOX/state/lock"; "$SANDBOX/bin/sandbox-render"
+out=$(skills_install 2>&1)
+assert_contains "the replaced copy is reported" "$out" "a fetch replaced delta, which held delta-local"
+assert_eq "and kept" "$(grep -rl 'name: delta-local' "$AGENTS_HOME/superseded" | wc -l | tr -d ' ')" 1
 
 # --- Antigravity reads the store itself from agy 1.5.16 ---
 out=$(verify_mirrors 2>&1)

@@ -1,6 +1,4 @@
-# React, Next.js, shadcn/ui, web platform guidance and Cloudflare.
-vercel-labs/agent-skills	*	whole
-vercel/next.js	*	whole
-shadcn-ui/ui	*	whole
+# Next.js runtime verification, shadcn/ui, and web platform guidance.
+vercel/next.js	next-dev-loop	select
+shadcn-ui/ui	shadcn	select
 GoogleChrome/modern-web-guidance	modern-web-guidance	select
-cloudflare/skills	*	whole

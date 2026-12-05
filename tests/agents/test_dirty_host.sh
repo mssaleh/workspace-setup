@@ -20,7 +20,6 @@ export MANIFEST_DIR="$root/manifests"; mkdir -p "$MANIFEST_DIR"
 } > "$MANIFEST_DIR/mcp.tsv"
 printf 'claude-code\twidgets\tacme/widgets\twidget\n' > "$MANIFEST_DIR/plugins.tsv"
 export SKILLS_STUB_PROVIDES="acme/solo/deep=gamma"
-export PRUNE_SKILLS=1
 
 . "$REPO_DIR/lib/agents/log.sh"; . "$REPO_DIR/lib/agents/manifest.sh"
 . "$REPO_DIR/lib/agents/agentcfg.sh"; . "$REPO_DIR/lib/agents/skills.sh"
@@ -47,7 +46,7 @@ sandbox_set_mcp claude-code docs-alias remote https://docs.example/mcp
 "$SANDBOX/bin/sandbox-render"
 
 # --- the dry run ---
-out=$("$REPO_DIR/setup.sh" agents --dry-run 2>&1); status=$?
+out=$("$REPO_DIR/setup.sh" agents --dry-run --prune-skills 2>&1); status=$?
 
 assert_contains "plans the missing skills"      "$out" "fetching alpha beta"
 assert_contains "plans the stale payload"       "$out" "removing undeclared skill leftover"
@@ -86,7 +85,7 @@ assert_contains "the plan is reported as complete" "$out" "the plan covers every
 assert_eq       "a complete plan exits zero" "$status" "0"
 
 # --- the real run ---
-out=$("$REPO_DIR/setup.sh" agents 2>&1); status=$?
+out=$("$REPO_DIR/setup.sh" agents --prune-skills 2>&1); status=$?
 assert_eq "the run exits clean" "$status" "0"
 assert_eq "the store is the manifest plus what was written here" \
   "$(store_skill_names | tr '\n' ' ')" "alpha beta gamma handmade "
@@ -107,7 +106,7 @@ assert_eq "on every agent in the row" \
 assert_contains "the duplicate is left alone without the flag" "$(agent_mcp_names claude-code)" "docs-alias"
 
 # --- and it settles ---
-out=$("$REPO_DIR/setup.sh" agents 2>&1); status=$?
+out=$("$REPO_DIR/setup.sh" agents --prune-skills 2>&1); status=$?
 assert_eq       "the second run exits clean" "$status" "0"
 assert_contains "the second run converges"   "$out" "converged — nothing to change"
 assert_eq "the second run applies no deltas" "$(grep -c '^~' <<< "$out")" "0"

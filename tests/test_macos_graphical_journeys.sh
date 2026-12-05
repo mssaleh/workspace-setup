@@ -4,8 +4,10 @@ set -euo pipefail
 TEST_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091
 . "$TEST_ROOT/tests/helpers.sh"
-# macOS postflight resolves node through a real /bin/zsh.
-[[ -x /bin/zsh ]] || test_skip 'needs /bin/zsh to verify the macOS shell files'
+# postflight_macos_cli_paths resolves commands through a real /bin/zsh; a host
+# without one skips only those checks.
+has_zsh=0
+[[ ! -x /bin/zsh ]] || has_zsh=1
 TEST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/macos-graphical-test.XXXXXX")
 trap 'rm -rf "$TEST_TMP"' EXIT
 HOME="$TEST_TMP/home"
@@ -50,8 +52,8 @@ printf '#!/bin/sh\n' > "$VSCODE_APP_BIN/code"
 printf '#!/bin/sh\n' > "$VSCODE_APP_BIN/code-tunnel"
 chmod +x "$VSCODE_APP_BIN/code" "$VSCODE_APP_BIN/code-tunnel"
 ensure_vscode_cli_links >/dev/null
-[[ -L "$HOME/.local/bin/code" && "$HOME/.local/bin/code" -ef "$VSCODE_APP_BIN/code" ]]
-[[ -L "$HOME/.local/bin/code-tunnel" && "$HOME/.local/bin/code-tunnel" -ef "$VSCODE_APP_BIN/code-tunnel" ]]
+[[ -L "$HOME/.local/bin/code" && "$HOME/.local/bin/code" -ef "$VSCODE_APP_BIN/code" ]] || exit 1
+[[ -L "$HOME/.local/bin/code-tunnel" && "$HOME/.local/bin/code-tunnel" -ef "$VSCODE_APP_BIN/code-tunnel" ]] || exit 1
 
 # Postflight uses the same artifact boundary: code must resolve to the app's
 # launcher, while a distribution that does not ship code-tunnel remains valid.
@@ -64,20 +66,24 @@ BREW_PREFIX="$TEST_TMP/brew"
 export BREW_PREFIX
 pkg_installed() { return 1; }
 chmod -x "$VSCODE_APP_BIN/code-tunnel"
-POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
-postflight_macos_cli_paths >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]]
+if ((has_zsh)); then
+  POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
+  postflight_macos_cli_paths >/dev/null
+  [[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
+fi
 chmod +x "$VSCODE_APP_BIN/code-tunnel"
 
 rm "$HOME/.local/bin/code"
 printf '# user code wrapper\n' > "$HOME/.local/bin/code"
 ensure_vscode_cli_links >/dev/null 2>&1
-[[ "$(cat "$HOME/.local/bin/code")" == '# user code wrapper' ]]
+[[ "$(cat "$HOME/.local/bin/code")" == '# user code wrapper' ]] || exit 1
 printf '. %q\n' "$TEST_ROOT/dotfiles/config/shell/workspace-setup-path.sh" >> "$HOME/.bashrc"
 stage_command_providers
-POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
-postflight_macos_cli_paths >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 2 ]]
+if ((has_zsh)); then
+  POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
+  postflight_macos_cli_paths >/dev/null
+  [[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 2 ]] || exit 1
+fi
 
 # A VS Code build without the optional tunnel launcher is still a complete app
 # provider and must not make the graphical stage fail.
@@ -147,12 +153,12 @@ HOST_PROFILE=workstation SESSION_KIND=local CONFIGURE_APPLE_TERMINAL='' \
 : > "$calls"
 HOST_PROFILE=workstation SESSION_KIND=local CONFIGURE_APPLE_TERMINAL=1 \
   SET_APPLE_TERMINAL_DEFAULT='' stage_macos_terminal_profile >/dev/null
-[[ "$(cat "$calls")" == 'terminal-import' ]]
+[[ "$(cat "$calls")" == 'terminal-import' ]] || exit 1
 
 : > "$calls"
 HOST_PROFILE=workstation SESSION_KIND=local CONFIGURE_APPLE_TERMINAL=1 \
   SET_APPLE_TERMINAL_DEFAULT=1 stage_macos_terminal_profile >/dev/null
-[[ "$(cat "$calls")" == $'terminal-import\nterminal-default' ]]
+[[ "$(cat "$calls")" == $'terminal-import\nterminal-default' ]] || exit 1
 
 # Postflight reads Terminal's effective domain rather than trusting the import
 # call. Remote deferral is informational; a failed local import is actionable.
@@ -173,26 +179,37 @@ defaults() {
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 HOST_PROFILE=workstation SESSION_KIND=ssh CONFIGURE_APPLE_TERMINAL=1 \
   TERMINAL_PROFILE_PRESENT='' postflight_macos_terminal_profile >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 HOST_PROFILE=workstation SESSION_KIND=local CONFIGURE_APPLE_TERMINAL=1 \
   TERMINAL_PROFILE_PRESENT='' postflight_macos_terminal_profile >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 HOST_PROFILE=workstation SESSION_KIND=local CONFIGURE_APPLE_TERMINAL=1 \
   SET_APPLE_TERMINAL_DEFAULT=1 TERMINAL_PROFILE_PRESENT=1 \
   TERMINAL_DEFAULT_PRESENT=1 postflight_macos_terminal_profile >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 2 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 2 ]] || exit 1
 
-# A narrow Kitty opt-out must suppress only the shared verifier's historical
-# Kitty block, then restore SKIP_FONT so later macOS checks see the real policy.
+# A Kitty opt-out, alone or through SKIP_MACOS_APPS, suppresses only the shared
+# verifier's Kitty block, then restores SKIP_FONT for the later macOS checks.
 upstream_skip_font_seen=''
 postflight_upstream_tools() { upstream_skip_font_seen=${SKIP_FONT:-}; }
 unset SKIP_FONT
-SKIP_KITTY=1
-postflight_macos_upstream_tools
-[[ "$upstream_skip_font_seen" == 1 && -z "${SKIP_FONT+x}" ]]
+for opt_out in SKIP_KITTY SKIP_MACOS_APPS; do
+  upstream_skip_font_seen=''
+  (
+    export "$opt_out=1"
+    postflight_macos_upstream_tools
+    [[ "$upstream_skip_font_seen" == 1 && -z "${SKIP_FONT+x}" ]] || exit 1
+  ) || fail_test "$opt_out did not skip only Kitty's upstream check"
+  (
+    export "$opt_out=1"
+    install_kitty_upstream() { exit 1; }
+    stage_macos_kitty >/dev/null
+  ) || fail_test "$opt_out did not skip the Kitty application"
+done
 
+((has_zsh)) || printf 'SKIP: the login-shell PATH checks (needs /bin/zsh)\n'
 printf 'macOS graphical journey tests: ok\n'

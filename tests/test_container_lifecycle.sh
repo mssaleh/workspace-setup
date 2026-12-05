@@ -55,6 +55,32 @@ uname() { [[ "${1:-}" == -m ]] && printf 'arm64\n' || printf 'Darwin\n'; }
 sw_vers() { printf '27.0.1\n'; }
 rosetta_installed() { return 0; }
 
+# The signed package comes from the release redirect and the release view,
+# never the rate-limited API, and is installed only after its signature checks.
+(
+  # shellcheck disable=SC1091
+  . "$TEST_ROOT/scripts/stage_container.sh"
+  curl() {
+    local arg previous=""
+    printf 'curl %s\n' "$*" >> "$calls"
+    case "$*" in
+      *-fsSI*releases/latest*) printf 'HTTP/2 302\r\nlocation: https://github.com/apple/container/releases/tag/1.7.1\r\n' ;;
+      *expanded_assets/1.7.1*)
+        printf '<a href="/apple/container/releases/download/1.7.1/container-1.7.1-installer-signed.pkg">\n'
+        printf '<a href="/apple/container/releases/download/1.7.1/container-installer-unsigned.pkg">\n' ;;
+      *' -o '*) for arg in "$@"; do [[ "$previous" != -o ]] || : > "$arg"; previous=$arg; done ;;
+      *) return 22 ;;
+    esac
+  }
+  pkgutil() { [[ "$1" == --check-signature ]] && printf 'Developer ID Installer: Apple Inc. (ABC)\n'; }
+  sudo() { printf 'sudo %s\n' "$*" >> "$calls"; }
+  : > "$calls"
+  install_apple_container_pkg >/dev/null 2>&1 || true
+  grep -q 'releases/download/1.7.1/container-1.7.1-installer-signed.pkg -o' "$calls"
+  ! grep -q 'api.github.com' "$calls"
+  grep -q '^sudo /usr/sbin/installer -pkg' "$calls"
+) || fail_test 'the signed Apple Container package was not resolved from the release view'
+
 # A second provider must be detected before inspecting or updating the package.
 mkdir -p "$TEST_TMP/foreign"
 cp "$container_stub" "$TEST_TMP/foreign/container"
@@ -81,7 +107,7 @@ fi
 rm -f "$state"
 CONTAINER_START=1 stage_container >/dev/null
 grep -Fxq 'system start --enable-kernel-install' "$calls"
-[[ -f "$state" ]]
+[[ -f "$state" ]] || exit 1
 
 # A running system is never stopped, even when its config changed.
 : > "$calls"
@@ -117,11 +143,11 @@ rm -f "$state"
 CONTAINER_START=
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_macos_containers >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 CONTAINER_START=1
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_macos_containers >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 # Builder sizing delegates to Container and preserves every configuration key.
 mkdir -p "$TEST_TMP/home/.config/container"

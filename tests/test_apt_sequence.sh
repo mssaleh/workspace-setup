@@ -129,9 +129,9 @@ sudo() { "$@"; }          # the fixtures are ordinary files in a temp directory
 (
   stable_release=v1.37.2
   curl() { [[ "$*" == "-fsSL $KUBERNETES_STABLE_URL" ]] && printf '%s\n' "$stable_release"; }
-  [[ "$(kubernetes_apt_uri)" == https://pkgs.k8s.io/core:/stable:/v1.37/deb ]]
+  [[ "$(kubernetes_apt_uri)" == https://pkgs.k8s.io/core:/stable:/v1.37/deb ]] || exit 1
   stable_release=v1.38.0
-  [[ "$(kubernetes_apt_uri)" == https://pkgs.k8s.io/core:/stable:/v1.38/deb ]]
+  [[ "$(kubernetes_apt_uri)" == https://pkgs.k8s.io/core:/stable:/v1.38/deb ]] || exit 1
   for stable_release in v1.38.0-rc.1 latest '' 'v1.37.2/other'; do
     if kubernetes_apt_uri >/dev/null; then fail 'an invalid stable release selected a Kubernetes archive'; fi
   done

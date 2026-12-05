@@ -43,7 +43,7 @@ mkdir -p \
 mode_probe="$TEST_TMP/mode-probe"
 : > "$mode_probe"
 chmod 0600 "$mode_probe"
-[[ "$(postflight_mode "$mode_probe")" == 600 ]]
+[[ "$(postflight_mode "$mode_probe")" == 600 ]] || exit 1
 
 # A desktop agent is independent of SSH sessions and cannot make a headless
 # postflight fail. Matching the local OpenSSH socket remains a positive check.
@@ -51,12 +51,12 @@ POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_desktop_ssh_agent /run/user/1000/openssh_agent \
   /run/user/1000/gcr/ssh >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 0 ]] || exit 1
 postflight_desktop_ssh_agent /run/user/1000/openssh_agent '' >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 0 ]] || exit 1
 postflight_desktop_ssh_agent /run/user/1000/openssh_agent \
   /run/user/1000/openssh_agent >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
 
 make_executable() {
   printf '%s\n' '#!/bin/sh' 'exit 0' > "$1"
@@ -170,16 +170,16 @@ chmod +x "$HOME/.local/bin/delta"
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 19 ]]
-[[ ! -e "$TEST_TMP/standalone-delta-ran" ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 19 ]] || exit 1
+[[ ! -e "$TEST_TMP/standalone-delta-ran" ]] || exit 1
 rm "$HOME/.local/bin/delta"
 
 for python_release in 3.15.0 3.14.11rc1; do
   printf '#!/bin/sh\nprintf "Python %s\\n"\n' "$python_release" > "$TEST_TMP/system/python3"
   POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
   postflight_upstream_tools > "$TEST_TMP/python-check" 2>&1
-  [[ "$POSTFLIGHT_FAILURES" == 1 ]]
+  [[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
   grep -Fq 'expected stable 3.14' "$TEST_TMP/python-check"
 done
 printf '#!/bin/sh\nprintf "Python %s.10\\n"\n' "$PYTHON_MINOR" > "$TEST_TMP/system/python3"
@@ -189,7 +189,7 @@ versioned_lo=1
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 19 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 19 ]] || exit 1
 installed_packages='kubectl helm terraform libreoffice claude-desktop chatgpt google-chrome-stable'
 versioned_lo=0
 
@@ -201,7 +201,7 @@ versioned_lo=0
   POSTFLIGHT_PASSES=0
   POSTFLIGHT_FAILURES=0
   postflight_containers >/dev/null
-  [[ "$POSTFLIGHT_PASSES" == 2 && "$POSTFLIGHT_FAILURES" == 0 ]]
+  [[ "$POSTFLIGHT_PASSES" == 2 && "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 )
 (
   # shellcheck disable=SC2032 # postflight_containers calls it directly; sudo is stubbed too
@@ -210,7 +210,7 @@ versioned_lo=0
   POSTFLIGHT_PASSES=0
   POSTFLIGHT_FAILURES=0
   postflight_containers >/dev/null
-  [[ "$POSTFLIGHT_PASSES" == 2 && "$POSTFLIGHT_FAILURES" == 0 ]]
+  [[ "$POSTFLIGHT_PASSES" == 2 && "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 )
 
 # Every GUI application is opt-out, and opting out must remove the check rather
@@ -218,15 +218,15 @@ versioned_lo=0
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 SKIP_LIBREOFFICE=1 SKIP_CLAUDE_DESKTOP=1 SKIP_CODEX_APP=1 SKIP_CHROME=1 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 15 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 15 ]] || exit 1
 
 # A missing GUI application on a host that expects it is a real failure.
 installed_packages='kubectl helm terraform'
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 4 ]]
+[[ "$POSTFLIGHT_FAILURES" == 4 ]] || exit 1
 installed_packages='kubectl helm terraform libreoffice claude-desktop chatgpt google-chrome-stable'
 
 # ── Node.js must be NodeSource's, and nothing else may be able to supply it ──
@@ -237,14 +237,14 @@ POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 nodejs_extra_origin=500
 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 # Pinned below zero, the same entry is unreachable and the host is compliant.
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 nodejs_extra_origin=-1
 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 nodejs_extra_origin=''
 
 # A nodejs that did not come from NodeSource fails on provenance alone, however
@@ -253,7 +253,7 @@ POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 nodejs_pkg_version="${NODE_MAJOR}.0.0-1ubuntu1"
 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 nodejs_pkg_version="${NODE_MAJOR}.0.0-1nodesource1"
 
 # ── A same-named different program must not satisfy the parity check ───────
@@ -277,7 +277,7 @@ rm "$HOME/.local/bin/ruff"
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 # ...and one that is there but cannot start, such as a build for a newer glibc.
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$HOME/.local/bin/ruff"
@@ -285,7 +285,7 @@ chmod +x "$HOME/.local/bin/ruff"
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_upstream_tools > "$TEST_TMP/unrunnable.log" 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 grep -q 'do not run on this host:.*/ruff' "$TEST_TMP/unrunnable.log"
 
 # ── STM32CubeCLT must not shadow the system build tools ────────────────────
@@ -305,8 +305,8 @@ postflight_login_path_resolve() {
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_vendor_toolchain_paths
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 2 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 2 ]] || exit 1
 
 # Shadowed: every build tool resolves inside the vendor tree.
 postflight_login_path_resolve() {
@@ -319,7 +319,7 @@ postflight_login_path_resolve() {
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_vendor_toolchain_paths >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 # Removing the vendor directories entirely must not be reported as success for
 # the cross toolchain — the programmer and arm-none-eabi-* still have to resolve.
@@ -331,15 +331,15 @@ postflight_login_path_resolve() {
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_vendor_toolchain_paths >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 # A host without STM32CubeCLT is not a host with a problem.
 postflight_stm32cubeclt_installed() { return 1; }
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_vendor_toolchain_paths
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 0 ]] || exit 1
 
 # ── The pager ~/.gitconfig names must resolve ─────────────────────────────
 git config --file "$HOME/.gitconfig" core.pager delta
@@ -348,13 +348,13 @@ postflight_login_path_resolve() { return 0; }
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_git_tools > "$TEST_TMP/git-tools.log" 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 grep -q 'login PATH: delta$' "$TEST_TMP/git-tools.log"
 postflight_login_path_resolve() { printf '/usr/bin/%s\n' "$1"; }
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_git_tools >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
 
 # ── Two AppArmor profiles must not claim one executable ────────────────────
 # A fixture directory rather than /etc/apparmor.d, so both states are exercised
@@ -375,8 +375,8 @@ write_profile claude-desktop 4.0 /usr/lib/claude-desktop/claude-desktop
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_apparmor_attachments "$apparmor_fixture" >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
 
 # The Edge case: a second profile under a different name for the same binary,
 # copied into place from Edge's own package on every upgrade.
@@ -389,13 +389,13 @@ POSTFLIGHT_FAILURES=0
 # To a file, not $(…): a subshell would discard the counters it increments.
 postflight_apparmor_attachments "$apparmor_fixture" > "$TEST_TMP/collision.log" 2>&1
 collision_report=$(cat "$TEST_TMP/collision.log")
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
-[[ "$POSTFLIGHT_PASSES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 0 ]] || exit 1
 # Naming both claimants is the actionable half.
-[[ "$collision_report" == *"/opt/microsoft/msedge/msedge"* ]]
-[[ "$collision_report" == *msedge* && "$collision_report" == *microsoft-edge-stable* ]]
+[[ "$collision_report" == *"/opt/microsoft/msedge/msedge"* ]] || exit 1
+[[ "$collision_report" == *msedge* && "$collision_report" == *microsoft-edge-stable* ]] || exit 1
 # Setup converges this supported collision; postflight names the failure.
-[[ "$collision_report" == *"rerun setup"* ]]
+[[ "$collision_report" == *"rerun setup"* ]] || exit 1
 rm "$apparmor_fixture/microsoft-edge-stable"
 
 # A disable/ symlink is not a second claim on the executable.
@@ -403,15 +403,15 @@ ln -s "../chatgpt" "$apparmor_fixture/disable/chatgpt"
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_apparmor_attachments "$apparmor_fixture" >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
 
 # A host with no AppArmor is not a host with a problem, and must not be scored.
 POSTFLIGHT_PASSES=0
 POSTFLIGHT_FAILURES=0
 postflight_apparmor_attachments "$TEST_TMP/nonexistent-apparmor.d" >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" == 0 ]] || exit 1
 
 # A tool this release's apt does not carry must come from its upstream release.
 (
@@ -450,5 +450,52 @@ postflight_apparmor_attachments "$TEST_TMP/nonexistent-apparmor.d" >/dev/null
     exit 1
   fi
 )
+
+# Workstation access a later change can undo: VS Code, Flathub, device groups.
+(
+  # shellcheck disable=SC1091
+  . "$TEST_ROOT/scripts/stage_groups.sh"
+  WORKSTATION_GROUPS=(dialout kvm)
+  members=qa
+  id() { [[ "$*" == -un ]] && printf 'qa\n'; }
+  getent() {
+    case "$*" in
+      'group dialout') printf 'dialout:x:20:%s\n' "$members" ;;
+      'group kvm') printf 'kvm:x:993:qa\n' ;;
+      *) return 2 ;;
+    esac
+  }
+  flatpak_remotes=flathub
+  flatpak() { [[ "$1" == remotes ]] && printf '%s\n' "$flatpak_remotes"; }
+  code_installed=1
+  apt_package_installed() { [[ "$1" == code ]] && ((code_installed)); }
+  apt_application_equivalent() { return 1; }
+  POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
+  postflight_linux_workstation >/dev/null
+  [[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 3 ]] || exit 1
+  members='' flatpak_remotes='' code_installed=0
+  # Only the tools the check runs, so this host's own `code` cannot answer.
+  mkdir -p "$TEST_TMP/no-code-bin"
+  for tool in awk grep paste; do ln -sf "$(command -v "$tool")" "$TEST_TMP/no-code-bin/$tool"; done
+  POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
+  out=$(PATH="$TEST_TMP/no-code-bin" postflight_linux_workstation 2>&1)
+  [[ "$out" == *'Visual Studio Code is missing'* && "$out" == *'Flathub remote is missing'* \
+    && "$out" == *'qa is not in: dialout'* ]] || exit 1
+  SKIP_VSCODE=1 SKIP_FLATPAK=1
+  POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
+  postflight_linux_workstation >/dev/null 2>&1
+  [[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
+) || { printf 'FAIL: the workstation access checks did not report what the host lacks\n' >&2; exit 1; }
+
+# The Git and LibreOffice PPAs fall back to Ubuntu's packages; postflight names
+# the source of what is installed.
+(
+  apt_package_installed() { [[ "$1" == git ]]; }
+  dpkg-query() { printf '1:2.53.0-0ppa1~ubuntu26.04.1'; }
+  apt-cache() { printf 'git | 1:2.53.0-0ppa1~ubuntu26.04.1 | https://ppa.launchpadcontent.net/git-core/ppa/ubuntu resolute/main amd64 Packages\n'; }
+  [[ "$(postflight_ppa_sources 2>&1)" == *'git 1:2.53.0-0ppa1~ubuntu26.04.1 comes from ppa:git-core/ppa'* ]] || exit 1
+  apt-cache() { printf 'git | 1:2.53.0-0ppa1~ubuntu26.04.1 | http://archive.ubuntu.com/ubuntu resolute/main amd64 Packages\n'; }
+  [[ "$(postflight_ppa_sources 2>&1)" == *"comes from Ubuntu's archive, not ppa:git-core/ppa"* ]] || exit 1
+) || { printf 'FAIL: postflight did not name the source of git\n' >&2; exit 1; }
 
 printf 'Linux postflight tests: ok\n'

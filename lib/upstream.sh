@@ -220,39 +220,42 @@ upstream_project_repo() {
 # report to the user and stdout carries that reporting.
 UPSTREAM_ARTIFACT_ACTION=install
 
+# upstream_artifact_decision <command> <path> <version probe...>
+# Prints one tab-separated line: "install", "blocked", "undeclared", or an
+# upstream_artifact_state result followed by the installed and published versions.
+upstream_artifact_decision() {
+  local label="$1" path="$2" repo installed published
+  shift 2
+  if [[ ! -e "$path" && ! -L "$path" ]]; then printf 'install\n'; return 0; fi
+  if [[ ! -x "$path" ]]; then printf 'blocked\n'; return 0; fi
+  repo=$(upstream_project_repo "$label") || { printf 'undeclared\n'; return 0; }
+  installed=$(upstream_installed_version "$@")
+  published=$(upstream_latest_version "$repo" 2>/dev/null || true)
+  printf '%s\t%s\t%s\n' "$(upstream_artifact_state "$label" "$installed" "$published")" "$installed" "$published"
+}
+
 # upstream_artifact_needed <command> <path> <version probe...>
 # True when the artifact is missing, or reports a version older than the one
 # its project publishes. False — leave it alone — when it is current, when the
 # published version cannot be resolved, or when the path holds something else.
 upstream_artifact_needed() {
-  local label="$1" path="$2"
-  shift 2
-  local repo installed published state
-
-  if [[ ! -e "$path" && ! -L "$path" ]]; then
-    UPSTREAM_ARTIFACT_ACTION=install
-    info "installing $label (upstream release)…"
-    return 0
-  fi
-  if [[ ! -x "$path" ]]; then
-    warn "preserving existing path that blocks the upstream $label artifact: $path"
-    return 1
-  fi
-
-  repo=$(upstream_project_repo "$label") || {
-    ok "$label is installed; no upstream project is declared for it"
-    return 1
-  }
-  installed=$(upstream_installed_version "$@")
-  published=$(upstream_latest_version "$repo" 2>/dev/null || true)
-  state=$(upstream_artifact_state "$label" "$installed" "$published")
+  local label="$1" path="$2" state installed published
+  IFS=$'\t' read -r state installed published < <(upstream_artifact_decision "$@")
+  case "$state" in
+    install)
+      UPSTREAM_ARTIFACT_ACTION=install
+      info "installing $label (upstream release)…"
+      return 0 ;;
+    blocked)
+      warn "preserving existing path that blocks the upstream $label artifact: $path"
+      return 1 ;;
+    undeclared)
+      ok "$label is installed; no upstream project is declared for it"
+      return 1 ;;
+  esac
   upstream_report_state "$label" "$state" "$installed" "$published"
-
-  if [[ "$state" == stale ]]; then
-    UPSTREAM_ARTIFACT_ACTION=upgrade
-    return 0
-  fi
-  return 1
+  [[ "$state" == stale ]] || return 1
+  UPSTREAM_ARTIFACT_ACTION=upgrade
 }
 
 # upstream_place_artifact <label> <source> <destination>
@@ -284,19 +287,35 @@ upstream_version_probe() (
   "$1" --version </dev/null
 )
 
+build_apex_cmake() {
+  git -C "$1" submodule update --init --recursive --depth 1 </dev/null || return 1
+  cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-march=x86-64 || return 1
+  cmake --build "$2" --target apex_cli
+}
+
 # Build the same release tag. RTK and GoDaddy use their locked Rust workspace;
-# Apex's CMake build uses its recorded cmark-gfm submodule and system libyaml.
+# Apex's CMake build uses its recorded cmark-gfm submodule and system libyaml,
+# whose headers are removed again when this build installed them.
 build_x86_64_baseline() (
-  local label="$1" repo="$2" tag="$3" work="$4" source="$4/source" built
+  local label="$1" repo="$2" tag="$3" work="$4" source="$4/source" built status yaml="$APEX_YAML_BUILD_PACKAGE"
   info "$label $tag: building for baseline x86-64"
   git clone --quiet --depth 1 --branch "$tag" "https://github.com/$repo.git" "$source" </dev/null || return 1
   case "$label" in
     apex)
-      apt_install_candidate "$APEX_YAML_BUILD_PACKAGE" || return 1
-      git -C "$source" submodule update --init --recursive --depth 1 </dev/null || return 1
-      cmake -S "$source" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_C_FLAGS=-march=x86-64 || return 1
-      cmake --build "$work/build" --target apex_cli || return 1
+      if apt_package_installed "$yaml"; then
+        build_apex_cmake "$source" "$work/build" || return 1
+      else
+        apt_install_candidate "$yaml" || return 1
+        status=0
+        build_apex_cmake "$source" "$work/build" || status=1
+        info "removing $yaml, installed only to build apex"
+        if ! apt_report_removals remove '' "$yaml" \
+            || ! sudo "${APT_ENV[@]}" "$PKGMGR" remove -y "$yaml"; then
+          warn "could not remove $yaml after building apex"
+          status=1
+        fi
+        ((status == 0)) || return 1
+      fi
       built="$work/build/apex"
       ;;
     rtk|gddy)

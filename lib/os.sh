@@ -42,11 +42,9 @@ detect_os() {
 find_brew() {
   local candidate path_brew
   local -a candidates
+  # macOS 27 runs only on Apple silicon, where Homebrew installs to /opt/homebrew.
   if [[ "${OS_KIND:-}" == macos ]]; then
-    case "$(uname -m)" in
-      arm64|aarch64) candidates=(/opt/homebrew/bin/brew /usr/local/bin/brew) ;;
-      *)             candidates=(/usr/local/bin/brew /opt/homebrew/bin/brew) ;;
-    esac
+    candidates=(/opt/homebrew/bin/brew /usr/local/bin/brew)
   else
     candidates=(/home/linuxbrew/.linuxbrew/bin/brew /usr/local/bin/brew /opt/homebrew/bin/brew)
   fi
@@ -66,10 +64,7 @@ find_brew() {
 
 default_brew_prefix() {
   if [[ "$OS_KIND" == macos ]]; then
-    case "$(uname -m)" in
-      arm64|aarch64) printf '%s\n' /opt/homebrew ;;
-      *)             printf '%s\n' /usr/local ;;
-    esac
+    printf '%s\n' /opt/homebrew
   else
     printf '%s\n' /home/linuxbrew/.linuxbrew
   fi
@@ -184,11 +179,4 @@ pkg_installed() {
     brew) "$BREW_BIN" list --formula "$1" >/dev/null 2>&1 ;;
     apt|apt-get) apt_package_installed "$1" ;;
   esac
-}
-
-# apt_update — refresh the apt package index non-interactively. No-op on non-apt.
-apt_update() {
-  if [[ "$PKGMGR" == apt || "$PKGMGR" == apt-get ]]; then
-    sudo "${APT_ENV[@]}" "$PKGMGR" update
-  fi
 }

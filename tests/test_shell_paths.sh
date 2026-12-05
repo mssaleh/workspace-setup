@@ -19,17 +19,25 @@ clean_path=/usr/bin:/bin:/usr/sbin:/sbin
 output=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" \
   /bin/bash --noprofile --norc -c \
   '. "$HOME/.bashrc"; . "$HOME/.bashrc"; printf "%s\n%s\n" "$(command -v uv)" "$PATH"')
-[[ "${output%%$'\n'*}" == "$TEST_TMP/home/.local/bin/uv" ]]
+[[ "${output%%$'\n'*}" == "$TEST_TMP/home/.local/bin/uv" ]] || exit 1
 bash_path=${output#*$'\n'}
-[[ ":$bash_path:" != *":/bin:/sbin:/bin:"* ]]
+[[ ":$bash_path:" != *":/bin:/sbin:/bin:"* ]] || exit 1
 count=$(awk -F: -v wanted="$TEST_TMP/home/.local/bin" \
   '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$bash_path")
-[[ "$count" == 1 ]]
+[[ "$count" == 1 ]] || exit 1
 if [[ -d /usr/local/bin ]]; then
   count=$(awk -F: -v wanted=/usr/local/bin \
     '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$bash_path")
-  [[ "$count" == 1 ]]
+  [[ "$count" == 1 ]] || exit 1
 fi
+
+# A shell with an ASCII locale gets a UTF-8 one that exists: glibc always has
+# C.UTF-8, while a minimal Linux image has no en_US.UTF-8.
+expected_lang=C.UTF-8
+[[ "$(uname -s)" != Darwin ]] || expected_lang=en_US.UTF-8
+# shellcheck disable=SC2016 # expansions belong to the clean child shell
+[[ "$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" LANG=C \
+  /bin/bash --noprofile --norc -c '. "$HOME/.bashrc"; printf "%s" "$LANG"')" == "$expected_lang" ]]
 
 # The POSIX fallback is safe to source repeatedly as well.
 # shellcheck disable=SC2016 # expansions belong to the clean child shell
@@ -37,11 +45,11 @@ profile_path=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" \
   /bin/sh -c '. "$HOME/.profile"; . "$HOME/.profile"; printf "%s\n" "$PATH"')
 count=$(awk -F: -v wanted="$TEST_TMP/home/.local/bin" \
   '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$profile_path")
-[[ "$count" == 1 ]]
+[[ "$count" == 1 ]] || exit 1
 if [[ -d /usr/local/bin ]]; then
   count=$(awk -F: -v wanted=/usr/local/bin \
     '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$profile_path")
-  [[ "$count" == 1 ]]
+  [[ "$count" == 1 ]] || exit 1
 fi
 
 # A shell started from the desktop inherits a PATH that has been through the
@@ -64,6 +72,15 @@ for startup in bash:.bashrc sh:.profile; do
   [[ "$count" == 1 ]] \
     || { printf 'FAIL: %s repeats an env.d PATH entry %s times\n' "${startup#*:}" "$count" >&2; exit 1; }
 done
+# A login zsh runs path_helper between ~/.zshenv and ~/.zprofile, moving the
+# system directories in front; the env.d entry still comes first afterwards.
+if [[ -x /bin/zsh ]]; then
+  # shellcheck disable=SC2016 # expansions belong to the clean child shell
+  login_path=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" /bin/zsh -dfc \
+    'source "$HOME/.zshenv"; PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; source "$HOME/.zprofile"; printf "%s" "$PATH"')
+  [[ "$login_path" == "$TEST_TMP/home/opt-tool:"* ]] \
+    || { printf 'FAIL: a login zsh demotes an env.d PATH entry: %s\n' "$login_path" >&2; exit 1; }
+fi
 rm -r "$TEST_TMP/home/.config/shell/env.d/50-tool.sh" "$TEST_TMP/home/opt-tool"
 
 if [[ "$(uname -s)" == Darwin ]]; then
@@ -71,15 +88,15 @@ if [[ "$(uname -s)" == Darwin ]]; then
   output=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" \
     /bin/zsh -dfc \
     'source "$HOME/.zshenv"; source "$HOME/.zprofile"; source "$HOME/.zshenv"; source "$HOME/.zprofile"; printf "%s\n%s\n" "$(command -v uv)" "$PATH"')
-  [[ "${output%%$'\n'*}" == "$TEST_TMP/home/.local/bin/uv" ]]
+  [[ "${output%%$'\n'*}" == "$TEST_TMP/home/.local/bin/uv" ]] || exit 1
   zsh_path=${output#*$'\n'}
   count=$(awk -F: -v wanted="$TEST_TMP/home/.local/bin" \
     '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$zsh_path")
-  [[ "$count" == 1 ]]
+  [[ "$count" == 1 ]] || exit 1
   if [[ -d /usr/local/bin ]]; then
     count=$(awk -F: -v wanted=/usr/local/bin \
       '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$zsh_path")
-    [[ "$count" == 1 ]]
+    [[ "$count" == 1 ]] || exit 1
   fi
 fi
 
@@ -138,19 +155,19 @@ bash_path=$(sed -n 1p <<< "$output")
 bash_node_path=$(sed -n 2p <<< "$output")
 bash_npm_packages=$(sed -n 3p <<< "$output")
 
-[[ "$bash_npm_packages" == "$TEST_TMP/home/.npm/packages" ]]
+[[ "$bash_npm_packages" == "$TEST_TMP/home/.npm/packages" ]] || exit 1
 count=$(awk -F: -v wanted="$npm_bin" \
   '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$bash_path")
-[[ "$count" == 1 ]]
+[[ "$count" == 1 ]] || exit 1
 count=$(awk -F: -v wanted="$TEST_TMP/home/.npm/packages/lib/node_modules" \
   '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$bash_node_path")
-[[ "$count" == 1 ]]
+[[ "$count" == 1 ]] || exit 1
 # Ordering: ~/.local/bin must win over the npm prefix.
 local_index=$(awk -F: -v wanted="$TEST_TMP/home/.local/bin" \
   '{ for (i=1; i<=NF; i++) if ($i == wanted) { print i; exit } }' <<< "$bash_path")
 npm_index=$(awk -F: -v wanted="$npm_bin" \
   '{ for (i=1; i<=NF; i++) if ($i == wanted) { print i; exit } }' <<< "$bash_path")
-[[ -n "$local_index" && -n "$npm_index" ]]
+[[ -n "$local_index" && -n "$npm_index" ]] || exit 1
 ((local_index < npm_index))
 
 # The POSIX fallback must reach the same state, and be equally re-sourceable.
@@ -161,22 +178,23 @@ profile_path=$(sed -n 1p <<< "$output")
 profile_node_path=$(sed -n 2p <<< "$output")
 count=$(awk -F: -v wanted="$npm_bin" \
   '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$profile_path")
-[[ "$count" == 1 ]]
+[[ "$count" == 1 ]] || exit 1
 count=$(awk -F: -v wanted="$TEST_TMP/home/.npm/packages/lib/node_modules" \
   '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$profile_node_path")
-[[ "$count" == 1 ]]
+[[ "$count" == 1 ]] || exit 1
 local_index=$(awk -F: -v wanted="$TEST_TMP/home/.local/bin" \
   '{ for (i=1; i<=NF; i++) if ($i == wanted) { print i; exit } }' <<< "$profile_path")
 npm_index=$(awk -F: -v wanted="$npm_bin" \
   '{ for (i=1; i<=NF; i++) if ($i == wanted) { print i; exit } }' <<< "$profile_path")
-[[ -n "$local_index" && -n "$npm_index" ]]
+[[ -n "$local_index" && -n "$npm_index" ]] || exit 1
 ((local_index < npm_index))
 
 # ── opencode's installer ───────────────────────────────────────────────────
-# `opencode upgrade` reruns https://opencode.ai/install without
+# On Linux, `opencode upgrade` reruns https://opencode.ai/install without
 # --no-modify-path, and that installer appends an export line to ~/.bashrc
 # unless `:$PATH:` already contains its directory. Both startup files must pass
-# that check, exactly once, and behind ~/.local/bin.
+# that check, exactly once, and behind ~/.local/bin. macOS uses Homebrew's
+# OpenCode, so the directory stays off PATH there.
 opencode_bin="$TEST_TMP/home/.opencode/bin"
 mkdir -p "$opencode_bin"
 # shellcheck disable=SC2016 # expansions belong to the clean child shell
@@ -185,11 +203,14 @@ bash_path=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" \
 # shellcheck disable=SC2016 # expansions belong to the clean child shell
 profile_path=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" \
   /bin/sh -c '. "$HOME/.profile"; . "$HOME/.profile"; printf "%s\n" "$PATH"')
+expected_count=1
+[[ "$(uname -s)" != Darwin ]] || expected_count=0
 for startup_path in "$bash_path" "$profile_path"; do
   count=$(awk -F: -v wanted="$opencode_bin" \
     '{ n=0; for (i=1; i<=NF; i++) if ($i == wanted) n++; print n }' <<< "$startup_path")
-  [[ "$count" == 1 ]] \
+  [[ "$count" == "$expected_count" ]] \
     || { printf 'FAIL: ~/.opencode/bin is on PATH %s times\n' "$count" >&2; exit 1; }
+  ((expected_count)) || continue
   local_index=$(awk -F: -v wanted="$TEST_TMP/home/.local/bin" \
     '{ for (i=1; i<=NF; i++) if ($i == wanted) { print i; exit } }' <<< "$startup_path")
   opencode_index=$(awk -F: -v wanted="$opencode_bin" \
@@ -204,7 +225,7 @@ done
 custom=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" \
   NPM_PACKAGES="$TEST_TMP/home/custom-npm" \
   /bin/bash --noprofile --norc -c '. "$HOME/.bashrc"; printf "%s\n" "$NPM_PACKAGES"')
-[[ "$custom" == "$TEST_TMP/home/custom-npm" ]]
+[[ "$custom" == "$TEST_TMP/home/custom-npm" ]] || exit 1
 
 # ── History ────────────────────────────────────────────────────────────────
 # These settings live after ~/.bashrc's interactivity gate, so the shell has to
@@ -217,14 +238,14 @@ output=$(env -i HOME="$TEST_TMP/home" USER=test PATH="$clean_path" TERM=dumb \
   /bin/bash --noprofile --norc -ic \
   '. "$HOME/.bashrc"; printf "%s\n%s\n%s\n" "$HISTCONTROL" "$HISTIGNORE" "$(declare -f __history_sync)"' \
   2>/dev/null)
-[[ "$(sed -n 1p <<< "$output")" == *erasedups* ]]
-[[ "$(sed -n 2p <<< "$output")" == *exit* ]]
-[[ "$output" == *'history -w'* ]]
+[[ "$(sed -n 1p <<< "$output")" == *erasedups* ]] || exit 1
+[[ "$(sed -n 2p <<< "$output")" == *exit* ]] || exit 1
+[[ "$output" == *'history -w'* ]] || exit 1
 # -n must precede -w, or the rewrite drops lines another terminal just appended.
 sync_body=${output#*__history_sync}
-[[ "${sync_body%%history -w*}" == *'history -n'* ]]
+[[ "${sync_body%%history -w*}" == *'history -n'* ]] || exit 1
 # -c; -r after the write is what makes other terminals' commands visible here.
-[[ "${sync_body#*history -w}" == *'history -c'*'history -r'* ]]
+[[ "${sync_body#*history -w}" == *'history -c'*'history -r'* ]] || exit 1
 
 # A dead PATH entry costs a stat on every lookup that misses. ~/.npm/node/bin
 # has never been created by any Node installation this setup performs.
@@ -246,8 +267,8 @@ done
 npm_prefix=$(sed -n 's/^ *NPM_PACKAGES="\(.*\)"$/\1/p' "$TEST_ROOT/scripts/stage_dotfiles.sh" | tail -n 1)
 # shellcheck disable=SC2016
 npm_cache=$(sed -n 's/^ *NPM_CACHE="\(.*\)"$/\1/p' "$TEST_ROOT/scripts/stage_dotfiles.sh" | tail -n 1)
-[[ -n "$npm_prefix" && -n "$npm_cache" ]]
-[[ "$npm_cache" != "$npm_prefix"/* ]]
+[[ -n "$npm_prefix" && -n "$npm_cache" ]] || exit 1
+[[ "$npm_cache" != "$npm_prefix"/* ]] || exit 1
 
 # ── The STM32 toolchain split ──────────────────────────────────────────────
 # system/profile.d/zz-stm32cubeclt-path.sh takes the vendor toolchain off the

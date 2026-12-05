@@ -36,7 +36,7 @@ ssh-add() {
   printf '%s\n' "$AGENT_LIST"
 }
 
-[[ "$(ssh_default_identity_fingerprint)" == SHA256:default-key ]]
+[[ "$(ssh_default_identity_fingerprint)" == SHA256:default-key ]] || exit 1
 
 # The comment intentionally contains no filename. Fingerprint matching must
 # still recognize the correct key.
@@ -49,7 +49,7 @@ if ssh_agent_has_default_identity; then
   exit 1
 fi
 
-[[ "$(linux_ssh_agent_socket)" == "$XDG_RUNTIME_DIR/openssh_agent" ]]
+[[ "$(linux_ssh_agent_socket)" == "$XDG_RUNTIME_DIR/openssh_agent" ]] || exit 1
 
 LAUNCHD_SOCKET_AVAILABLE=1
 launchctl() {
@@ -58,15 +58,24 @@ launchctl() {
       [[ "$LAUNCHD_SOCKET_AVAILABLE" == 1 ]] \
         && printf '%s\n' "$TEST_TMP/launchd-agent"
       ;;
-    print:gui/*/com.openssh.ssh-agent) return 0 ;;
+    print:gui/*/com.openssh.ssh-agent)
+      [[ -z "${LAUNCHD_JOB_SOCKET:-}" ]] || printf '\tendpoints = {\n\t\tSSH_AUTH_SOCK => %s\n' "$LAUNCHD_JOB_SOCKET"
+      return 0 ;;
     *) return 1 ;;
   esac
 }
 SSH_CONNECTION='192.0.2.10 50000 192.0.2.20 22'
 SSH_AUTH_SOCK="$TEST_TMP/forwarded-agent"
 export SSH_CONNECTION SSH_AUTH_SOCK
-[[ "$(macos_ssh_agent_socket)" == "$TEST_TMP/launchd-agent" ]]
-[[ "$SSH_AUTH_SOCK" == "$TEST_TMP/forwarded-agent" ]]
+[[ "$(macos_ssh_agent_socket)" == "$TEST_TMP/launchd-agent" ]] || exit 1
+[[ "$SSH_AUTH_SOCK" == "$TEST_TMP/forwarded-agent" ]] || exit 1
+# Over SSH, launchctl getenv sees no GUI-domain environment; the agent's own
+# launchd job still names its socket, and the forwarded one is never used.
+LAUNCHD_SOCKET_AVAILABLE=0 LAUNCHD_JOB_SOCKET="$TEST_TMP/launchd-job-agent"
+[[ "$(macos_ssh_agent_socket)" == "$TEST_TMP/launchd-job-agent" ]] || exit 1
+LAUNCHD_JOB_SOCKET=''
+[[ -z "$(macos_ssh_agent_socket)" ]] || exit 1
+LAUNCHD_SOCKET_AVAILABLE=1
 
 # A command-scoped local-agent lookup must not replace the forwarded socket
 # owned by the SSH session running setup.
@@ -77,7 +86,7 @@ export SSH_AUTH_SOCK
 EXPECTED_AGENT_SOCKET="$local_socket"
 AGENT_LIST='256 SHA256:default-key user@host (ED25519)'
 ssh_agent_has_default_identity_at "$local_socket"
-[[ "$SSH_AUTH_SOCK" == "$forwarded_socket" ]]
+[[ "$SSH_AUTH_SOCK" == "$forwarded_socket" ]] || exit 1
 
 # Interactive Bash follows the same boundary even when the SSH-provided path
 # cannot be inspected from the shell doing startup.
@@ -109,16 +118,16 @@ EXPECTED_AGENT_SOCKET=
 AGENT_LIST='256 SHA256:default-key user@host (ED25519)'
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_macos_ssh_agent >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
-[[ "$POSTFLIGHT_PASSES" -ge 3 ]]
-[[ "$SSH_AUTH_SOCK" == "$TEST_TMP/forwarded-agent" ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
+[[ "$POSTFLIGHT_PASSES" -ge 3 ]] || exit 1
+[[ "$SSH_AUTH_SOCK" == "$TEST_TMP/forwarded-agent" ]] || exit 1
 
 # ssh-add returns 1 for an empty but responsive agent. That is not a broken
 # forwarding socket and must not fail the transport check.
 EMPTY_FORWARDED_AGENT=1
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_macos_ssh_agent >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 EMPTY_FORWARDED_AGENT=''
 
 # Some local launch contexts export SSH_AUTH_SOCK directly without copying it
@@ -130,7 +139,7 @@ EXPECTED_AGENT_SOCKET="$SSH_AUTH_SOCK"
 LAUNCHD_SOCKET_AVAILABLE=0
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_macos_ssh_agent >/dev/null
-[[ "$POSTFLIGHT_FAILURES" == 0 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 ]] || exit 1
 
 # A responsive agent with no default key is a missing key, not a missing
 # socket. Reporting the socket would send the user to fix the wrong thing.

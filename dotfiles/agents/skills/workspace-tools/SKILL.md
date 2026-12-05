@@ -5,7 +5,7 @@ description: Available CLI and TUI tools include agent-browser, bat, bun, cf, ch
 
 # Workspace tools
 
-- `agent-browser` – drive a browser and read the page · Example:
+- `agent-browser` – drive a browser; `agent-browser skills get core` prints its workflow · Example:
   `agent-browser open localhost:3000 && agent-browser snapshot -i`
 - `bat` – read highlighted lines · Example: `bat --paging=never --line-range :80 README.md`
 - `bun` – run JavaScript tests · Example: `bun test`
@@ -24,7 +24,8 @@ description: Available CLI and TUI tools include agent-browser, bat, bun, cf, ch
 - `rclone` – list files on a storage remote · Example: `rclone lsf remote:path`
 - `rg` – search code by type · Example: `rg -n -t sh 'TODO'`
 - `rsync` – preview a directory sync · Example: `rsync -avn source/ dest/`
-- `rtk` – compact verbose command output · Example: `rtk git status`
+- `rtk` – summarize verbose output for reading; run the original command when a parser needs exact output · Example:
+  `rtk git status`
 - `ruff` – lint Python · Example: `ruff check .`
 - `shellcheck` – lint shell scripts · Example: `shellcheck setup.sh`
 - `terraform` – preview infrastructure changes without prompting for unset variables · Example:

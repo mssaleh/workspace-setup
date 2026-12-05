@@ -367,14 +367,13 @@ postflight_configs() {
       (.permissions.deny | index("Bash(apt-get install *)")) != null
     ' "$claude_home/settings.json" >/dev/null 2>&1 \
       && jq -e --slurpfile baseline "$(repo_dir)/dotfiles/config/opencode/opencode.jsonc" '
+        # Every shipped command has a rule; one the user set is theirs to keep.
+        ($baseline[0].permission.bash | keys) as $required |
         if has("permissions") then
-          ($baseline[0].permission.bash | to_entries |
-            map({action: "shell", resource: .key, effect: .value})) as $required |
           ((.permissions | type) == "array") and
-          (.permissions[-($required | length):] | map({action, resource, effect})) == $required
+          ($required - [.permissions[] | select(.action == "shell") | .resource] == [])
         else
-          .permission.bash["brew install *"] == "deny" and
-          .permission.bash["apt-get install *"] == "deny"
+          ((.permission.bash | type) == "object") and ($required - (.permission.bash | keys) == [])
         end
       ' <<< "$opencode_json" >/dev/null 2>&1 \
       && grep -Fq 'pattern = ["brew", "install"]' "$codex_home/rules/default.rules" \
@@ -923,7 +922,7 @@ postflight_upstream_tools() {
   fi
   local agent resolved artifact
   local agents=(claude codex copilot agy)
-  [[ "$OS_KIND" != macos ]] || agents+=(opencode ruff)
+  [[ "$OS_KIND" != macos ]] || agents+=(opencode ruff pre-commit)
   for agent in "${agents[@]}"; do
     artifact="$HOME/.local/bin/$agent"
     if [[ "$OS_KIND" == macos && "$agent" == opencode ]]; then
@@ -1077,7 +1076,7 @@ postflight_upstream_tools() {
     else
       case "$(dpkg --print-architecture 2>/dev/null || true)" in
         amd64|arm64)
-          postflight_fail "Google Chrome apt package is missing (set SKIP_CHROME=1 on a headless host)" ;;
+          postflight_fail "Google Chrome apt package is missing (SKIP_CHROME=1 leaves it out)" ;;
       esac
     fi
 
@@ -1363,6 +1362,55 @@ postflight_npm_cli() {
   postflight_pass "npm and npx resolve to the registry-installed $MANAGED_NPM_VERSION"
 }
 
+# Linux workstation access that a later change on the host can undo: VS Code,
+# the Flathub remote, and device-group membership.
+postflight_linux_workstation() {
+  [[ "$OS_KIND" == linux ]] || return 0
+  local arch user unresolved
+  arch=$(dpkg --print-architecture 2>/dev/null || true)
+  if [[ -z "${SKIP_VSCODE:-}" && ( "$arch" == amd64 || "$arch" == arm64 ) ]]; then
+    if apt_package_installed code || apt_application_equivalent code >/dev/null || command -v code >/dev/null 2>&1; then
+      postflight_pass "Visual Studio Code is installed"
+    else
+      postflight_fail "Visual Studio Code is missing (SKIP_VSCODE=1 leaves it out)"
+    fi
+  fi
+  if [[ -z "${SKIP_FLATPAK:-}" ]] && command -v flatpak >/dev/null 2>&1; then
+    if flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
+      postflight_pass "the Flathub remote is enabled"
+    elif flatpak remotes --system --show-disabled --columns=name 2>/dev/null | grep -qx flathub; then
+      info "the Flathub remote is disabled, as chosen"
+    else
+      postflight_fail "the Flathub remote is missing"
+    fi
+  fi
+  if user=$(device_group_user); then
+    unresolved=$(device_groups_unresolved "$user")
+    if [[ -z "$unresolved" ]]; then
+      postflight_pass "$user is in every device group this host defines"
+    else
+      postflight_fail "$user is not in: $(printf '%s\n' "$unresolved" | paste -sd' ' -)"
+    fi
+  fi
+}
+
+# Git and LibreOffice fall back to Ubuntu's packages when their PPAs cannot be
+# added, so the source of each installed package is reported.
+postflight_ppa_sources() {
+  [[ "$OS_KIND" == linux ]] || return 0
+  local entry pkg ppa version
+  for entry in git:git-core/ppa libreoffice:libreoffice/ppa; do
+    pkg=${entry%%:*} ppa=${entry#*:}
+    apt_package_installed "$pkg" || continue
+    version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null) || continue
+    if apt_version_from_archive "$pkg" "$version" "ppa.launchpadcontent.net/$ppa"; then
+      info "$pkg $version comes from ppa:$ppa"
+    else
+      info "$pkg $version comes from Ubuntu's archive, not ppa:$ppa"
+    fi
+  done
+}
+
 stage_postflight() {
   POSTFLIGHT_PASSES=0
   POSTFLIGHT_FAILURES=0
@@ -1371,6 +1419,8 @@ stage_postflight() {
   postflight_ssh_agent
   postflight_agent_browser
   postflight_packages
+  postflight_linux_workstation
+  postflight_ppa_sources
   postflight_apparmor_attachments
   postflight_apparmor_edge
   postflight_legacy_tmux

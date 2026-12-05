@@ -27,6 +27,9 @@ stage_macos_bootstrap() {
     ok "brew already installed at $BREW_BIN"
   else
     info "installing Homebrew…"
+    # NONINTERACTIVE makes the installer use `sudo -n`, which needs a cached
+    # ticket. sudo prompts on the terminal, not stdin, so a piped run can answer.
+    sudo -v </dev/null || fail "installing Homebrew needs an administrator's sudo password at a terminal"
     NONINTERACTIVE=1 /bin/bash -c \
       "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/null
     refresh_brew_environment

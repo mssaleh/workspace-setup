@@ -86,12 +86,12 @@ agent_available() {
 json_mcp_block() {
   [[ "$1" == - || -e "$1" || -L "$1" ]] || return 0
   [[ "$1" == - || ( -f "$1" && -r "$1" ) ]] || return 1
-  awk -v want="$2" -v full="${3:-}" '
+  LC_ALL=C awk -v want="$2" -v full="${3:-}" "$JSON_DECODE_AWK"'
     function flush(  i, rest, first) {
       if (name == "") return
       if (want == "plugins") { printf "%s\t%s\t%s\n", name, scope, enabled }
       else if (want == "marketplaces") { printf "%s\n", name }
-      else if (url != "") { printf "%s\tremote\t%s\t%s", name, url, enabled }
+      else if (url != "") { printf "%s\tremote\t%s\t%s", name, url, enabled; if (full) printf "\t%s", origin() }
       else if (cmd != "" || na > 0) {
         first = 1
         if (cmd == "") { cmd = arg[1]; first = 2 }
@@ -107,14 +107,16 @@ json_mcp_block() {
         if (rest != "") {
           printf "%s\tstdio\t%s\t%s", name, rest, enabled
           if (full) {
-            printf "\t%s\t%s", (custom ? "custom" : "plain"), cmd
+            printf "\t%s\t%s", origin(), cmd
             for (i = first; i <= na; i++) printf "\t%s", arg[i]
           }
         }
       }
       if (url != "" || rest != "") printf "\n"
-      name = ""; url = ""; cmd = ""; na = 0; enabled = "true"
+      name = ""; url = ""; cmd = ""; na = 0; enabled = "true"; builtin = 0
     }
+    # Copilot 1.0.121 marks the servers it ships itself "source": "builtin".
+    function origin() { return builtin ? "builtin" : (custom ? "custom" : "plain") }
     function server_field() {
       return full && inblock && want != "codex" && depth == blockdepth + 1
     }
@@ -142,11 +144,12 @@ json_mcp_block() {
       if (server_field()) {
         # Copilot adds source=user and tools=["*"] to its native readback.
         if (key[depth] == "source" && v != "user") custom = 1
+        if (key[depth] == "source" && v == "builtin") builtin = 1
         if (key[depth] == "tools") { tool_count++; if (v != "*") custom = 1 }
         if (key[depth] ~ /^(env|environment)$/ && v != "null") custom = 1
       }
       # agy 1.5.17 writes serverUrl; its documentation also accepts url.
-      if (key[depth] == "url" || key[depth] == "serverUrl") url = v
+      if (key[depth] == "url" || key[depth] == "serverUrl") url = json_decode(v)
       else if (key[depth] == "command") cmd = v
       else if (key[depth] == "enabled") enabled = v
       else if (key[depth] == "disabled") enabled = (v == "true" ? "false" : "true")
@@ -171,7 +174,7 @@ json_mcp_block() {
           path = ""
           for (d = 1; d < depth; d++) path = path (d > 1 ? "." : "") key[d]
           if (want != "codex" && want != "plugins" && want != "marketplaces" && path == want) { inblock = 1; blockdepth = depth }
-          if (inblock && depth == blockdepth + 1) { name = key[depth - 1]; url = ""; cmd = ""; na = 0; enabled = "true"; scope = ""; custom = 0 }
+          if (inblock && depth == blockdepth + 1) { name = key[depth - 1]; url = ""; cmd = ""; na = 0; enabled = "true"; scope = ""; custom = 0; builtin = 0 }
           expect = 0; havetok = 0; i++; continue
         }
         if (c == "}") {
@@ -249,6 +252,18 @@ agent_mcp_table() {
 
 agent_mcp_invalidate() { MCP_TABLE_LOADED=""; }
 
+# Servers an agent or its desktop app supplies, not user configuration: those
+# Copilot marks builtin, Codex plugins run from $CODEX_HOME/plugins/, and the
+# Codex desktop app's run from inside its bundle (macOS *.app/Contents/, Linux
+# /usr/lib/<app>/resources/ or /opt/<app>/resources/).
+agent_mcp_provided_names() {
+  agent_mcp_table | awk -F'\t' -v a="$1" -v plugins="${CODEX_HOME:-$HOME/.codex}/plugins/" '
+    $1 != a { next }
+    $6 == "builtin" { print $2; next }
+    $3 == "stdio" && (index($7, plugins) == 1 || $7 ~ /\.app\/Contents\// ||
+      $7 ~ /^\/(usr\/lib|opt)\/[^\/]+\/resources\//) { print $2 }' | sort -u
+}
+
 agent_mcp_names() {
   agent_mcp_table | awk -F'\t' -v a="$1" '$1 == a && $2 != "" { print $2 }' | sort -u
 }
@@ -288,36 +303,42 @@ agent_mcp_command() {
     }'
 }
 
-command_arguments() {
-  LC_ALL=C awk -F'\t' '
-    function hex(s,  n,i) { n=0; for(i=1;i<=length(s);i++) n=n*16+index("0123456789abcdef",tolower(substr(s,i,1)))-1; return n }
-    function utf8(n) {
-      if(n<128) return sprintf("%c",n)
-      if(n<2048) return sprintf("%c%c",192+int(n/64),128+n%64)
-      if(n<65536) return sprintf("%c%c%c",224+int(n/4096),128+int(n/64)%64,128+n%64)
-      return sprintf("%c%c%c%c",240+int(n/262144),128+int(n/4096)%64,128+int(n/64)%64,128+n%64)
-    }
-    function decode(s,  out,i,c,n,low) {
-      out=""
-      for(i=1;i<=length(s);i++) {
-        c=substr(s,i,1)
-        if(c=="\\") {
-          c=substr(s,++i,1)
-          if(c=="n") c="\n"; else if(c=="r") c="\r"; else if(c=="t") c="\t"
-          else if(c=="b") c=sprintf("%c",8); else if(c=="f") c=sprintf("%c",12)
-          else if(c=="u") {
-            n=hex(substr(s,i+1,4)); i+=4
-            if(n>=55296 && n<=56319 && substr(s,i+1,2)=="\\u") {
-              low=hex(substr(s,i+3,4)); n=65536+(n-55296)*1024+low-56320; i+=6
-            }
-            c=utf8(n)
+# JSON string unescaping for the awk readers, run under LC_ALL=C: \uXXXX with
+# surrogate pairs and the one-character escapes. agy 1.5.18 writes Go's escaped
+# JSON, so `&` arrives as \u0026.
+JSON_DECODE_AWK='
+  function json_hex(s,  n, i) { n = 0; for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", tolower(substr(s, i, 1))) - 1; return n }
+  function json_utf8(n) {
+    if (n < 128) return sprintf("%c", n)
+    if (n < 2048) return sprintf("%c%c", 192 + int(n / 64), 128 + n % 64)
+    if (n < 65536) return sprintf("%c%c%c", 224 + int(n / 4096), 128 + int(n / 64) % 64, 128 + n % 64)
+    return sprintf("%c%c%c%c", 240 + int(n / 262144), 128 + int(n / 4096) % 64, 128 + int(n / 64) % 64, 128 + n % 64)
+  }
+  function json_decode(s,  out, i, c, n, low) {
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (c == "\\") {
+        c = substr(s, ++i, 1)
+        if (c == "n") c = "\n"; else if (c == "r") c = "\r"; else if (c == "t") c = "\t"
+        else if (c == "b") c = sprintf("%c", 8); else if (c == "f") c = sprintf("%c", 12)
+        else if (c == "u") {
+          n = json_hex(substr(s, i + 1, 4)); i += 4
+          if (n >= 55296 && n <= 56319 && substr(s, i + 1, 2) == "\\u") {
+            low = json_hex(substr(s, i + 3, 4)); n = 65536 + (n - 55296) * 1024 + low - 56320; i += 6
           }
+          c = json_utf8(n)
         }
-        out=out c
       }
-      return out
+      out = out c
     }
-    { for(i=1;i<=NF;i++) printf "%s%c",decode($i),0 }
+    return out
+  }
+'
+
+command_arguments() {
+  LC_ALL=C awk -F'\t' "$JSON_DECODE_AWK"'
+    { for (i = 1; i <= NF; i++) printf "%s%c", json_decode($i), 0 }
   '
 }
 

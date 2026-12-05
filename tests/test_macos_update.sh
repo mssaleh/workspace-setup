@@ -37,5 +37,5 @@ if stage_macos_update >/dev/null 2>&1; then exit 1; fi
 if ensure_brew_cask vendor-cli >/dev/null 2>&1; then exit 1; fi
 : > "$calls"
 OS_KIND=linux stage_macos_update
-[[ ! -s "$calls" ]]
+[[ ! -s "$calls" ]] || exit 1
 printf 'macOS update tests: ok\n'

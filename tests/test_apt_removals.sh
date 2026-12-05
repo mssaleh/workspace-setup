@@ -37,7 +37,7 @@ if OS_KIND=linux stage_docker > "$TEST_TMP/snap-conflict.log" 2>&1; then
   printf 'Docker apt provisioning ignored the installed Snap\n' >&2
   exit 1
 fi
-[[ ! -s "$CALLS" ]]
+[[ ! -s "$CALLS" ]] || exit 1
 grep -qF 'Docker Snap is installed' "$TEST_TMP/snap-conflict.log"
 snap() { return 1; }
 
@@ -76,15 +76,15 @@ sudo() {
 reset_calls() { : > "$CALLS"; }
 reset_calls
 remove_legacy_tmux >/dev/null
-[[ "$(cat "$CALLS")" == *"remove -s -y tmux"*"remove -y tmux"* ]]
+[[ "$(cat "$CALLS")" == *"remove -s -y tmux"*"remove -y tmux"* ]] || exit 1
 reset_calls
 remove_legacy_tmux >/dev/null
-[[ ! -s "$CALLS" ]]
+[[ ! -s "$CALLS" ]] || exit 1
 legacy_installed=1
 removal_target=other-package
 reset_calls
 remove_legacy_tmux >/dev/null 2>&1
-[[ "$(cat "$CALLS")" != *"remove -y tmux"* ]]
+[[ "$(cat "$CALLS")" != *"remove -y tmux"* ]] || exit 1
 unset removal_target
 legacy_sessions=1
 reset_calls
@@ -92,7 +92,7 @@ if remove_legacy_tmux >/dev/null 2>&1; then
   printf 'tmux migration stranded a live session\n' >&2
   exit 1
 fi
-[[ ! -s "$CALLS" ]]
+[[ ! -s "$CALLS" ]] || exit 1
 legacy_sessions=0
 rm "$HOME/.local/bin/zmx"
 reset_calls
@@ -100,7 +100,13 @@ if remove_legacy_tmux >/dev/null 2>&1; then
   printf 'tmux migration proceeded without zmx\n' >&2
   exit 1
 fi
-[[ ! -s "$CALLS" ]]
+[[ ! -s "$CALLS" ]] || exit 1
+# A plan simulates without sudo and counts a zmx its run installs first.
+apt-get() { printf 'apt-get %s\n' "$*" >> "$CALLS"; printf 'Remv tmux [3.6]\n'; }
+[[ "$(PLAN_ONLY=1 legacy_tmux_state)" == $'keep\tzmx is unavailable' ]] || exit 1
+[[ "$(PLAN_ONLY=1 legacy_tmux_state 1)" == remove ]] || exit 1
+[[ "$(cat "$CALLS")" == 'apt-get remove -s -y tmux' ]] || exit 1
+unset -f apt-get
 
 # Restore the existing Docker fixtures below.
 sudo_exit=0
@@ -126,29 +132,29 @@ reset_calls() { : > "$CALLS"; }
 # The verb must reach the simulation: install and remove cascade differently.
 reset_calls
 report=$(apt_report_removals remove 'because reasons' containerd runc 2>&1)
-[[ "$(calls)" == *"apt-get remove -s -y containerd runc"* ]]
-[[ "$report" == *podman-docker* && "$report" == *buildah* ]]
-[[ "$report" == *"removes 2 package(s)"* ]]
-[[ "$report" == *"because reasons"* ]]
+[[ "$(calls)" == *"apt-get remove -s -y containerd runc"* ]] || exit 1
+[[ "$report" == *podman-docker* && "$report" == *buildah* ]] || exit 1
+[[ "$report" == *"removes 2 package(s)"* ]] || exit 1
+[[ "$report" == *"because reasons"* ]] || exit 1
 
 # An empty note prints no note line, and nothing else changes.
 reset_calls
 report=$(apt_report_removals remove '' containerd 2>&1)
-[[ "$report" == *"removes 2 package(s)"* ]]
-[[ "$report" != *"because reasons"* ]]
+[[ "$report" == *"removes 2 package(s)"* ]] || exit 1
+[[ "$report" != *"because reasons"* ]] || exit 1
 
 # Nothing to report means nothing is printed at all — not an empty header.
 sudo() { printf '%s\n' "$*" >> "$CALLS"; return 0; }
 reset_calls
 report=$(apt_report_removals remove 'unused note' containerd 2>&1)
-[[ -z "$report" ]]
+[[ -z "$report" ]] || exit 1
 
 reset_calls
 INSTALL_RECOMMENDS=0 apt_report_removals install '' fixture
-[[ "$(calls)" == 'apt-get install -s -y --no-install-recommends fixture' ]]
+[[ "$(calls)" == 'apt-get install -s -y --no-install-recommends fixture' ]] || exit 1
 reset_calls
 INSTALL_RECOMMENDS=0 apt_install_packages fixture
-[[ "$(calls)" == 'apt-get install -y --no-install-recommends fixture' ]]
+[[ "$(calls)" == 'apt-get install -y --no-install-recommends fixture' ]] || exit 1
 
 sudo() { printf 'E: simulated resolver failure\n' >&2; return 100; }
 if apt_report_removals install '' broken > "$TEST_TMP/simulation.log" 2>&1; then
@@ -170,35 +176,55 @@ sudo() {
 selections=''
 reset_calls
 docker_remove_conflicting_packages >/dev/null 2>&1
-[[ ! -s "$CALLS" ]]
+[[ ! -s "$CALLS" ]] || exit 1
 
 # Config files left by a long-removed package must not resurrect it.
 selections=$'docker.io\tdeinstall\ncontainerd\tdeinstall'
 reset_calls
 docker_remove_conflicting_packages >/dev/null 2>&1
-[[ ! -s "$CALLS" ]]
+[[ ! -s "$CALLS" ]] || exit 1
 
 # The removal must be non-interactive: without -y apt-get prompts, and a setup
 # run has no one to answer, so the step aborts and removes nothing.
 selections=$'docker.io\tinstall\ncontainerd\tinstall\nrunc\tdeinstall'
 reset_calls
 docker_remove_conflicting_packages >/dev/null 2>&1
-[[ "$(calls)" == *"apt-get remove -y docker.io containerd"* ]]
-[[ "$(calls)" != *"remove docker.io"* ]]
+[[ "$(calls)" == *"apt-get remove -y docker.io containerd"* ]] || exit 1
+[[ "$(calls)" != *"remove docker.io"* ]] || exit 1
 # `runc` was deinstall, so it must not be in the transaction at all.
-[[ "$(calls)" != *runc* ]]
+[[ "$(calls)" != *runc* ]] || exit 1
 # The cascade is named before it happens, not after: the simulation is the
 # first apt call recorded.
-[[ "$(calls)" == *"apt-get remove -s -y docker.io containerd"* ]]
-[[ "$(sed -n '1p' "$CALLS")" == *"-s -y"* ]]
+[[ "$(calls)" == *"apt-get remove -s -y docker.io containerd"* ]] || exit 1
+[[ "$(sed -n '1p' "$CALLS")" == *"-s -y"* ]] || exit 1
 
 # A failed removal is reported, not swallowed.
 sudo_exit=1
 reset_calls
 failure=$(docker_remove_conflicting_packages 2>&1) && failed=0 || failed=1
-[[ "$failed" == 1 ]]
-[[ "$failure" == *"could not remove the conflicting packages"* ]]
+[[ "$failed" == 1 ]] || exit 1
+[[ "$failure" == *"could not remove the conflicting packages"* ]] || exit 1
 sudo_exit=0
+
+# Without a simulation there is no report, so nothing is removed.
+(
+  sudo() { printf '%s\n' "$*" >> "$CALLS"; [[ "$*" != *"remove -s -y"* ]]; }
+  reset_calls
+  if docker_remove_conflicting_packages >/dev/null 2>&1; then exit 1; fi
+  [[ "$(calls)" != *"remove -y docker.io"* ]] || exit 1
+) || { printf 'FAIL: packages were removed without a simulated report\n' >&2; exit 1; }
+
+# The distribution runtime stays until Docker's archive can replace it: a key
+# that cannot be trusted ends the stage before any removal.
+(
+  OS_KIND=linux DISTRO=ubuntu USER=test
+  dpkg-query() { return 1; }
+  apt_install_packages() { return 0; }
+  apt_trust_repo_key() { return 1; }
+  reset_calls
+  if stage_docker >/dev/null 2>&1; then exit 1; fi
+  [[ "$(calls)" != *"remove -y docker.io"* ]] || exit 1
+) || { printf 'FAIL: the distribution runtime was removed before the Docker archive was ready\n' >&2; exit 1; }
 
 # ── Docker Engine installed but not answering ─────────────────────────────
 # A reinstall would upgrade the engine and restart every container, so the
@@ -232,7 +258,7 @@ sudo_exit=0
   output=$(stage_docker 2>&1)
   [[ "$(calls)" != *install* ]] \
     || { printf 'FAIL: an unresponsive Docker Engine was reinstalled\n' >&2; exit 1; }
-  [[ "$output" == *"not responding"* ]]
+  [[ "$output" == *"not responding"* ]] || exit 1
 )
 
 printf 'apt removal reporting tests: ok\n'

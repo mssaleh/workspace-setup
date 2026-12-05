@@ -86,43 +86,43 @@ aa-exec() {
 
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_apparmor_edge "$native" "$copied" "$source" >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 
 printf 'changed maintainer script\n' > "$postinst"
 if stage_apparmor "$native" "$copied" "$source" "$postinst" >/dev/null 2>&1; then
   printf 'changed Edge install guard was accepted\n' >&2
   exit 1
 fi
-[[ "$diversion_done" == 0 && -f "$source" && -f "$copied" ]]
+[[ "$diversion_done" == 0 && -f "$source" && -f "$copied" ]] || exit 1
 printf '%s\n' 'if [ -f "/opt/microsoft/msedge/apparmor.d/microsoft-edge-stable" ]; then' > "$postinst"
 
 stage_apparmor "$native" "$copied" "$source" "$postinst" >/dev/null
-[[ "$diversion_done" == 1 && "$loaded_vendor" == 0 && "$loaded_native" == 1 ]]
-[[ -f "${source}.disabled" && ! -e "$source" && ! -e "$copied" ]]
-[[ "$(grep -c '^dpkg-divert ' "$calls")" == 1 ]]
-[[ "$(grep -c '^apparmor_parser -R ' "$calls")" == 1 ]]
+[[ "$diversion_done" == 1 && "$loaded_vendor" == 0 && "$loaded_native" == 1 ]] || exit 1
+[[ -f "${source}.disabled" && ! -e "$source" && ! -e "$copied" ]] || exit 1
+[[ "$(grep -c '^dpkg-divert ' "$calls")" == 1 ]] || exit 1
+[[ "$(grep -c '^apparmor_parser -R ' "$calls")" == 1 ]] || exit 1
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_apparmor_edge "$native" "$copied" "$source" >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
 
 sudo_aa_status=0
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_apparmor_edge "$native" "$copied" "$source" >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 0 && "$POSTFLIGHT_PASSES" == 1 ]] || exit 1
 loaded_vendor=1
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_apparmor_edge "$native" "$copied" "$source" >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 loaded_vendor=0
 loaded_native=0
 POSTFLIGHT_PASSES=0 POSTFLIGHT_FAILURES=0
 postflight_apparmor_edge "$native" "$copied" "$source" >/dev/null 2>&1
-[[ "$POSTFLIGHT_FAILURES" == 1 ]]
+[[ "$POSTFLIGHT_FAILURES" == 1 ]] || exit 1
 loaded_native=1
 sudo_aa_status=1
 
 stage_apparmor "$native" "$copied" "$source" "$postinst" >/dev/null
-[[ "$(grep -c '^dpkg-divert ' "$calls")" == 1 ]]
-[[ "$(grep -c '^apparmor_parser -R ' "$calls")" == 1 ]]
+[[ "$(grep -c '^dpkg-divert ' "$calls")" == 1 ]] || exit 1
+[[ "$(grep -c '^apparmor_parser -R ' "$calls")" == 1 ]] || exit 1
 
 printf 'AppArmor Edge convergence tests: ok\n'

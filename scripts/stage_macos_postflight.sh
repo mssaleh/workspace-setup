@@ -32,12 +32,7 @@ postflight_macos_ssh_agent() {
   # A missing socket and a missing key are separate defects with separate
   # remedies, so they are reported separately rather than through one branch
   # that names whichever was tested first.
-  launchd_socket=$(launchctl getenv SSH_AUTH_SOCK 2>/dev/null || true)
-  if [[ -z "$launchd_socket" && -z "${SSH_CONNECTION:-}" ]]; then
-    # Some local launch contexts export the socket without also copying it
-    # into launchctl's own environment.
-    launchd_socket=${SSH_AUTH_SOCK:-}
-  fi
+  launchd_socket=$(macos_ssh_agent_socket) || launchd_socket=''
   if [[ -z "$launchd_socket" ]]; then
     if [[ -n "${SSH_CONNECTION:-}" ]]; then
       info "the host-local agent socket cannot be inspected from this SSH session"
@@ -223,18 +218,13 @@ postflight_macos_login_shell() {
   esac
 }
 
-postflight_macos_apple_terminal_profile_exists() {
-  defaults read com.apple.Terminal 'Window Settings' 2>/dev/null \
-    | grep -Eq '^[[:space:]]*"?Workspace"?[[:space:]]*='
-}
-
 postflight_macos_terminal_profile() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
   host_is_workstation || return 0
   [[ -z "${SKIP_FONT:-}" && -z "${SKIP_TERMINAL_PROFILE:-}" ]] || return 0
   [[ "${CONFIGURE_APPLE_TERMINAL:-}" == 1 ]] || return 0
 
-  if postflight_macos_apple_terminal_profile_exists; then
+  if apple_terminal_profile_exists; then
     postflight_pass "Apple Terminal reports the requested Workspace profile"
   elif session_allows_gui_activation; then
     postflight_fail "Apple Terminal did not retain the requested Workspace profile"
@@ -257,17 +247,13 @@ postflight_macos_terminal_profile() {
 
 postflight_macos_completions() {
   [[ "${OS_KIND:-}" == macos && -z "${SKIP_COMPLETIONS:-}" ]] || return 0
-  # Retain the shared, established completion hygiene and himalaya checks,
-  # then layer only the new macOS-generated providers below.
+  # The shared completion and himalaya checks, then the macOS-generated providers.
   postflight_completions
 
-  local probe_bash=/bin/bash
-  [[ -x "$BREW_PREFIX/bin/bash" ]] && probe_bash="$BREW_PREFIX/bin/bash"
+  local probe_bash
+  probe_bash=$(completion_probe_bash)
 
-  local brew_completion_state
-  brew_completion_state=$("$BREW_BIN" completions state 2>/dev/null || true)
-  if [[ "$brew_completion_state" == *'are linked'* \
-        && "$brew_completion_state" != *'not linked'* ]]; then
+  if brew_completions_are_linked; then
     postflight_pass "Homebrew external-command completions are linked"
   else
     postflight_fail "Homebrew external-command completions are not linked"
@@ -336,14 +322,13 @@ EOF
 
 postflight_macos_upstream_tools() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
-  if [[ -z "${SKIP_KITTY:-}" ]]; then
+  if [[ -z "${SKIP_KITTY:-}${SKIP_MACOS_APPS:-}" ]]; then
     postflight_upstream_tools
     return
   fi
 
-  # The unchanged shared verifier uses SKIP_FONT as its historical all-Kitty
-  # gate. Temporarily project the narrower macOS-only opt-out into that gate,
-  # then restore the caller's environment exactly.
+  # postflight_upstream_tools skips Kitty under SKIP_FONT; set it for the call
+  # and restore the caller's value.
   local had_skip_font=0 saved_skip_font=""
   if [[ -n "${SKIP_FONT+x}" ]]; then
     had_skip_font=1
@@ -361,7 +346,7 @@ postflight_macos_upstream_tools() {
 postflight_macos_kitty_platform_layer() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
   host_is_workstation || return 0
-  [[ -z "${SKIP_FONT:-}" && -z "${SKIP_KITTY:-}" ]] || return 0
+  [[ -z "${SKIP_FONT:-}${SKIP_MACOS_APPS:-}${SKIP_KITTY:-}" ]] || return 0
 
   local base="$HOME/.config/kitty/kitty.conf"
   local platform="$HOME/.config/kitty/platform.conf"

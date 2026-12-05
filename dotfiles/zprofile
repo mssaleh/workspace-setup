@@ -1,5 +1,6 @@
-# macOS path_helper runs before this user login file and may put system paths
-# back in front. Reassert the same deterministic order as ~/.zshenv.
+# macOS path_helper (/etc/zprofile) runs after ~/.zshenv and moves the system
+# directories in front. Reassert the directories ~/.zshenv puts first, then the
+# full order it recorded, host-local env.d entries included.
 typeset -U path PATH
 path=(/usr/local/bin /usr/local/sbin $path)
 if [[ -n "${BREW_PREFIX:-}" && -x "$BREW_PREFIX/bin/brew" ]]; then
@@ -9,4 +10,6 @@ fi
 [[ -d "$HOME/.cargo/bin" ]] && path=("$HOME/.cargo/bin" $path)
 path=("$HOME/.local/bin" $path)
 [[ ! -d "$HOME/.local/share/workspace-setup/bin" ]] || path=("$HOME/.local/share/workspace-setup/bin" $path)
+path=($_workspace_setup_path $path)
+unset _workspace_setup_path
 export PATH BREW_PREFIX

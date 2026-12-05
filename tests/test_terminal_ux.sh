@@ -123,7 +123,7 @@ if ! env -i HOME="$TEST_TMP/home" USER=test TERM=dumb \
       before=$(declare -p PROMPT_COMMAND 2>/dev/null || true)
       . "$HOME/.bashrc"
       after=$(declare -p PROMPT_COMMAND 2>/dev/null || true)
-      [[ "$before" == "$after" ]]
+      [[ "$before" == "$after" ]] || exit 1
     ' >/dev/null 2>&1; then
   fail_test 're-sourcing bashrc changes PROMPT_COMMAND'
 fi

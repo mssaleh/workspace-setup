@@ -42,8 +42,10 @@ skills_same_path() {
     || [[ "${1##*/}" == "${2##*/}" && "$(dirname "$1")" -ef "$(dirname "$2")" ]]
 }
 
-# skills 1.7.4 fixes the store under HOME and writes its lock with writeFile.
-# Aliases keep native writes and agent discovery on the selected paths.
+# skills 1.10.1 fixes the store under HOME. Aliases keep native writes and
+# agent discovery on the selected paths. It writes its lock by renaming a temp
+# file onto the path's realpath (writeFileAtomic), which replaces a link that
+# does not resolve yet, so the lock alias waits until a lock exists.
 skills_prepare_paths() {
   local kind native target referent
   for kind in store lock; do
@@ -73,6 +75,12 @@ skills_prepare_paths() {
       native=${native:-$HOME/.agents/.skill-lock.json}; target="$AGENTS_LOCK"
     fi
     skills_same_path "$native" "$target" && continue
+    if [[ "$kind" == lock && ! -e "$native" && ! -e "$target" ]]; then
+      [[ -L "$native" ]] || continue
+      delta "removing the dangling native skills lock link $native"
+      run rm -f "$native" || { problem "skills: cannot replace dangling $native"; return 1; }
+      continue
+    fi
     delta "aligning native skills $kind at $native with $target"
     plan "skills-path:$kind"
     run mkdir -p "$(dirname "$target")" "$(dirname "$native")" \
@@ -103,12 +111,13 @@ skills_prepare_paths() {
   done
 }
 
-# `--skill a,b` is read as one skill named "a,b", matches nothing, and exits 0.
+# skills 1.10.1 reads `--skill a,b` as one skill named "a,b" and fails with no
+# match, so each name gets its own flag.
 skill_flags() {
   local name
   while IFS= read -r name; do
     [[ -n "$name" ]] && printf -- '-s\n%s\n' "$name"
-  done < <(printf '%s\n' "$1" | tr ',' '\n')
+  done < <(manifest_split_names "$1")
 }
 
 # No agent loads a directory without a SKILL.md, so one is not a skill yet.
@@ -191,6 +200,26 @@ lock_source_skill_names() {
   ' "$AGENTS_LOCK" | sort -u
 }
 
+# The source a lock entry records, with its skill path: "owner/repo/path/SKILL.md".
+lock_skill_source() {
+  [[ -f "$AGENTS_LOCK" && -r "$AGENTS_LOCK" ]] || return 0
+  awk -v want="$1" '
+    function field(s) { sub(/^[^:]*: "/, "", s); sub(/",?$/, "", s); return s }
+    /^    "[^"]+": \{$/ { name = $0; sub(/^    "/, "", name); sub(/": \{$/, "", name); source = ""; path = "" }
+    /^      "source":/ { source = field($0) }
+    /^      "skillPath":/ { path = field($0) }
+    /^    }/ { if (name == want) { print source (path == "" ? "" : "/" path); exit } }
+  ' "$AGENTS_LOCK"
+}
+
+# Declared names of a select row that the lock records from another source:
+# a row switched to a different publisher, or a repository the CLI records
+# under its new name (skills 1.10.1 stores GitHub's canonical full_name).
+skills_source_drift() {
+  comm -12 <(manifest_split_names "$2" | sort -u) <(lock_skill_names) \
+    | comm -23 - <(lock_source_skill_names "$1")
+}
+
 skills_declared_names() {
   local row rows names
   rows=$(manifest_rows_of skills) || return
@@ -206,11 +235,15 @@ skills_declared_names() {
 
 store_all_names() { cat <(store_skill_names) <(store_invalid_names) | sort -u; }
 
-# skills 1.9 removes same-named copies across agent homes by default.
-# Give its universal target only the shared store and the native lock.
+# skills 1.10.1 removes same-named copies from every target agent's directory,
+# and keeps the store payload while any other detected agent's directory holds
+# the name (removeInstalledSkills, isStillUsed). A scratch HOME limits both to
+# the shared store and the native lock. Codex is a target because the CLI also
+# detects it through /etc/codex, outside any HOME; its global directory is the
+# store itself, which the CLI never deletes as an agent copy.
 skills_remove_from_store() (
   if [[ -n "${DRY_RUN:-}" ]]; then
-    skills_cli remove -g -a universal "$@" -y
+    skills_cli remove -g -a universal -a codex "$@" -y
     return
   fi
   local scratch npm_userconfig="${NPM_CONFIG_USERCONFIG:-${npm_config_userconfig:-$HOME/.npmrc}}"
@@ -223,7 +256,7 @@ skills_remove_from_store() (
   cd / || return 1
   HOME="$scratch" XDG_STATE_HOME='' XDG_CONFIG_HOME="$scratch/config" \
     XDG_DATA_HOME="$scratch/data" npm_config_userconfig="$npm_userconfig" \
-    skills_cli remove -g -a universal "$@" -y
+    skills_cli remove -g -a universal -a codex "$@" -y
 )
 
 # Real store directories the lock does not record, as "directory<TAB>name".
@@ -238,7 +271,32 @@ skills_unmanaged() {
   done < <(store_skill_dirs)
 }
 
-# skills 1.9 replaces an existing store directory of the same name without
+# A store skill linked to a working copy is the user's choice. skills 1.10.1
+# replaces the link with a fetched copy (cleanAndCreateDirectory), so links are
+# recorded before a fetch and put back after it.
+store_linked_skills() {
+  local d
+  [[ -d "$AGENTS_STORE" ]] || return 0
+  for d in "$AGENTS_STORE"/*; do
+    [[ -L "$d" ]] || continue
+    printf '%s\t%s\n' "${d##*/}" "$(readlink "$d")"
+  done
+}
+
+skills_restore_links() {
+  local dir target
+  while IFS=$'\t' read -r dir target; do
+    [[ -n "$dir" ]] || continue
+    [[ -L "$AGENTS_STORE/$dir" && "$(readlink "$AGENTS_STORE/$dir")" == "$target" ]] && continue
+    if run rm -rf -- "${AGENTS_STORE:?}/$dir" && run ln -s "$target" "$AGENTS_STORE/$dir"; then
+      info "kept $dir linked to $target; the fetched copy was discarded"
+    else
+      problem "skills: cannot restore $dir as a link to $target"
+    fi
+  done <<< "$1"
+}
+
+# skills 1.10.1 replaces an existing store directory of the same name without
 # reading the lock (cleanAndCreateDirectory), so unmanaged copies are saved
 # before a fetch and compared with whatever the fetch leaves in their place.
 skills_save_unmanaged() {
@@ -256,12 +314,15 @@ skills_settle_unmanaged() {
   locked=$(lock_skill_names) || { problem "skills: cannot read lock to compare adopted skills"; return 1; }
   while IFS=$'\t' read -r dir name; do
     [[ -n "$dir" && -d "$backup/$dir" ]] || continue
-    if ! grep -qxF "$name" <<< "$locked" \
-        || diff -r -q "$backup/$dir" "$AGENTS_STORE/$dir" >/dev/null 2>&1; then
+    if diff -r -q "$backup/$dir" "$AGENTS_STORE/$dir" >/dev/null 2>&1; then
       run rm -rf -- "${backup:?}/$dir"
       grep -qxF "$name" <<< "$locked" && ok "adopted $name: the managed copy matches the previous one"
-    else
+    elif grep -qxF "$name" <<< "$locked"; then
       warn "adopted $name; the previous copy differs and is kept at $backup/$dir"
+    else
+      # The CLI writes by sanitized directory name, which a hand-made skill
+      # with another frontmatter name can share.
+      warn "a fetch replaced $dir, which held $name; the previous copy is kept at $backup/$dir"
     fi
   done <<< "$2"
   rmdir "$backup" "${backup%/*}" 2>/dev/null
@@ -275,27 +336,30 @@ whole_source_fetched() {
   local locked selected
   locked=$(lock_source_skill_names "$1") || return 1
   [[ -n "$locked" ]] || return 1
-  selected=$(manifest_rows_of skills | awk -F'\t' -v s="$1" '$1 == s && $3 == "select" { print $2 }' \
-    | tr ',' '\n' | sed '/^$/d' | sort -u)
+  selected=$(manifest_split_names "$(manifest_rows_of skills \
+    | awk -F'\t' -v s="$1" '$1 == s && $3 == "select" { print $2 }')" | sort -u)
   [[ -n "$(comm -23 <(printf '%s\n' "$locked") <(printf '%s\n' "$selected"))" ]]
 }
 
 # Plain runs fetch missing payloads and adopt declared skills the lock does not
 # record; --update re-fetches declared sources.
 skills_install() {
-  local row source names mode want missing unmanaged adopt flags f backup=""
+  local row source names mode want missing unmanaged adopt drift flags f backup="" linked
   local fetched=0
   unmanaged=$(skills_unmanaged) || { problem "skills: cannot read lock at $AGENTS_LOCK"; return 1; }
+  linked=$(store_linked_skills)
   while IFS= read -r row; do
     source=$(manifest_field "$row" 1)
     names=$(manifest_field "$row" 2)
     mode=$(manifest_field "$row" 3)
 
-    want=$({ printf '%s\n' "$names" | tr ',' '\n' | grep -v -e '^\*$' -e '^$';
+    want=$({ manifest_split_names "$names" | grep -vx '\*';
              [[ "$mode" != whole ]] || lock_source_skill_names "$source"; } | sort -u)
     missing=$(comm -23 <(printf '%s\n' "$want") <(store_skill_names))
     adopt=$(comm -12 <(printf '%s\n' "$want") <(cut -f2 <<< "$unmanaged" | sort -u))
-    if [[ -z "$missing$adopt" && -z "${UPDATE_SKILLS:-}" ]]; then
+    drift=""
+    [[ "$mode" != select ]] || drift=$(skills_source_drift "$source" "$names")
+    if [[ -z "$missing$adopt$drift" && -z "${UPDATE_SKILLS:-}" ]]; then
       [[ "$mode" == whole ]] && ! whole_source_fetched "$source" || continue
     fi
     fetched=1
@@ -308,6 +372,8 @@ skills_install() {
       delta "$source: fetching all skills"
     fi
     [[ -z "$adopt" ]] || delta "$source: adopting the unmanaged $(oneline "$adopt"); the previous copies are compared after the fetch"
+    [[ -z "$drift" ]] || delta "$source: fetching $(oneline "$drift"), which the lock records from another source"
+    missing=$(printf '%s\n%s\n' "$missing" "$drift" | sed '/^$/d' | sort -u)
     plan "skills-source:$source"
     while IFS= read -r f; do [[ -n "$f" ]] && plan "skill:$f"; done <<< "$missing"
     while IFS= read -r f; do [[ -n "$f" ]] && plan "adopt:$f"; done <<< "$adopt"
@@ -324,13 +390,25 @@ skills_install() {
         # bash 3.2 from calling an empty array unbound.
         flags=(); while IFS= read -r f; do flags+=("$f"); done < <(skill_flags "$(paste -sd, - <<< "$missing")")
         skills_cli add "$source" ${flags[@]+"${flags[@]}"} -a "$SKILL_STORE_AGENT" -g -y \
-          || problem "could not install skills from $source" ;;
+          || { problem "could not install skills from $source"; continue; } ;;
       whole)
         skills_cli add "$source" --skill '*' -a "$SKILL_STORE_AGENT" -g -y \
-          || problem "could not install skills from $source" ;;
+          || { problem "could not install skills from $source"; continue; } ;;
       *) fail "unknown mode '$mode' for $source in skills.tsv" ;;
     esac
+    [[ -z "${DRY_RUN:-}" ]] || continue
+    if [[ "$mode" == select ]]; then
+      drift=$(skills_source_drift "$source" "$names")
+      while IFS= read -r f; do
+        [[ -n "$f" ]] && problem "skills: the lock records $f from $(lock_skill_source "$f"), not $source; if the repository moved, declare its current name"
+      done <<< "$drift"
+    elif ! whole_source_fetched "$source"; then
+      problem "skills: the lock records no skill under $source after fetching it; if the repository moved, declare its current name"
+    fi
   done < <(manifest_rows_of skills)
+  ((fetched == 0)) || [[ -n "${DRY_RUN:-}" ]] || skills_restore_links "$linked"
+  # The first fetch may have created the native lock.
+  ((fetched == 0)) || skills_prepare_paths || return 1
   [[ -z "$backup" ]] || skills_settle_unmanaged "$backup" "$unmanaged"
   ((fetched)) || ok "store has every declared skill"
   return 0
@@ -360,22 +438,59 @@ skills_report_shadowing() {
   return 0
 }
 
-# Fetched skills in the store plus declared skills in the dry-run plan.
+# Copilot, OpenCode and Antigravity read the store themselves, but a user's
+# `npx skills add -g` also links store skills into their own directories:
+# skills 1.10.1 links Antigravity's ~/.gemini/config/skills (globalReadsCanonical
+# false). Links into the store whose skill is gone, or is being pruned, go too.
+store_link_agents() {
+  local agent
+  for agent in github-copilot opencode antigravity; do
+    [[ " $SKILL_MIRROR_AGENTS " == *" $agent "* ]] || printf '%s\n' "$agent"
+  done
+}
+
+store_links_to_remove() {
+  local dir="$1" link
+  [[ -d "$dir" && ! "$dir" -ef "$AGENTS_STORE" ]] || return 0
+  while IFS= read -r link; do
+    [[ -n "$link" ]] && skill_mirror_owned "$link" || continue
+    if [[ ! -e "$link" ]] || planned "unskill:$(basename "$link")"; then basename "$link"; fi
+  done < <(find "$dir" -mindepth 1 -maxdepth 1 -type l 2>/dev/null)
+}
+
+skills_sweep_store_links() {
+  local agent dir name
+  while IFS= read -r agent; do
+    dir=$(agent_skills_dir "$agent") || continue
+    while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
+      delta "$agent: removing the link to removed skill $name"
+      plan "unlink:$agent:$name"
+      run rm -f "$dir/$name" || problem "$agent: cannot remove $dir/$name"
+    done < <(store_links_to_remove "$dir")
+  done < <(store_link_agents)
+}
+
+# Fetched skills and declared skills linked to a working copy, plus declared
+# skills the dry-run plan fetches or adopts.
 mirror_set() {
-  local locked="$1" name dir out
+  local locked="$1" name dir out declared
+  declared=$(skills_declared_names)
   out=$(
     while IFS= read -r dir; do
       [[ -n "$dir" ]] || continue
       name=$(skill_frontmatter_name "$AGENTS_STORE/$dir/SKILL.md")
-      grep -qxF "${name:-$dir}" <<< "$locked" || continue
+      if ! grep -qxF "${name:-$dir}" <<< "$locked"; then
+        [[ -L "$AGENTS_STORE/$dir" ]] && grep -qxF "${name:-$dir}" <<< "$declared" || continue
+      fi
       planned "unskill:${name:-$dir}" || printf '%s\n' "$dir"
     done < <(store_skill_dirs)
   )
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
-    planned "skill:$name" && out="$out
+    { planned "skill:$name" || planned "adopt:$name"; } && out="$out
 $name"
-  done < <(skills_declared_names)
+  done <<< "$declared"
   printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | sort -u
 }
 
@@ -398,9 +513,13 @@ skills_prune() {
     plan "unskill:$name"
     flags+=(-s "$name")
   done <<< "$extra"
-  if ((${#flags[@]})); then
-    skills_remove_from_store "${flags[@]}" || problem "could not remove undeclared skills"
-  fi
+  ((${#flags[@]})) || return 0
+  skills_remove_from_store "${flags[@]}" || problem "could not remove undeclared skills"
+  [[ -z "${DRY_RUN:-}" ]] || return 0
+  # The CLI reports success for a skill it kept, so the result is read back.
+  locked=$(lock_skill_names) || { problem "skills: cannot read lock after pruning"; return 1; }
+  extra=$(comm -12 <(printf '%s\n' "$extra" | sed '/^$/d') <(printf '%s\n%s\n' "$locked" "$(store_all_names)" | sort -u))
+  problem_list "skills: the skills CLI kept these undeclared skills" "$extra"
 }
 
 skill_mirror_needed() {
@@ -415,9 +534,11 @@ skill_mirror_needed() {
   command -v "$binary" >/dev/null 2>&1
 }
 
+# Earlier tooling wrote some of these links with a trailing slash.
 skill_mirror_owned() {
   local target
   target=$(readlink "$1") || return 1
+  while [[ "$target" == ?*/ ]]; do target=${target%/}; done
   [[ "$target" == /* ]] || target="${1%/*}/$target"
   skills_same_path "$target" "$AGENTS_STORE/${1##*/}"
 }

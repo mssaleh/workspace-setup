@@ -48,6 +48,22 @@ if (stage_macos_bootstrap) >/dev/null 2>&1; then
 fi
 [[ ! -s "$calls" ]] || fail_test 'Homebrew was touched before the developer-tool prerequisite'
 
+# Homebrew's NONINTERACTIVE installer uses `sudo -n`, so the sudo ticket comes
+# first; without one the install never starts.
+macos_developer_tools_ready() { return 0; }
+sudo() { printf 'sudo %s\n' "$*" >> "$calls"; [[ "${SUDO_OK:-}" == 1 ]]; }
+curl() { printf 'curl\n' >> "$calls"; printf 'printf installer >> %q\n' "$calls"; }
+refresh_brew_environment() { BREW_BIN="$TEST_TMP/brew"; }
+: > "$calls"
+(SUDO_OK=1 stage_macos_bootstrap) >/dev/null 2>&1 || true
+[[ "$(sed -n 2p "$calls")" == 'sudo -v' && "$(tail -1 "$calls")" == installer ]] \
+  || fail_test 'the Homebrew installer ran before a sudo ticket was established'
+: > "$calls"
+if (SUDO_OK=0 stage_macos_bootstrap) >/dev/null 2>&1; then
+  fail_test 'bootstrap continued without administrator access'
+fi
+if grep -qx installer "$calls"; then fail_test 'the Homebrew installer ran without a sudo ticket'; fi
+
 # The setup must never launch the asynchronous GUI installer itself.
 if grep -Eq '^[[:space:]]*xcode-select[[:space:]]+--install' \
     "$TEST_ROOT/scripts/stage_macos_bootstrap.sh"; then

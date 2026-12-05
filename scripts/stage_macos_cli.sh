@@ -6,7 +6,7 @@ stage_macos_cli() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
 
   local node_bin="$BREW_PREFIX/opt/node@${NODE_MAJOR}/bin"
-  local command_name target
+  local command_name target link
 
   for command_name in "${BREW_CLI_COMMANDS[@]}"; do
     [[ -x "$BREW_PREFIX/bin/$command_name" ]] || {
@@ -26,8 +26,9 @@ stage_macos_cli() {
     if [[ ( "$command_name" == npm || "$command_name" == npx ) && -x "$HOME/.npm/packages/bin/$command_name" ]]; then
       target="$HOME/.npm/packages/bin/$command_name"
     fi
-    if [[ -L "$HOME/.local/bin/$command_name" \
-          && "$(readlink "$HOME/.local/bin/$command_name")" == "$BREW_PREFIX/opt/node@24/bin/$command_name" ]]; then
+    # A link into an earlier node@ keg moves to the declared major.
+    link=$(readlink "$HOME/.local/bin/$command_name" 2>/dev/null || true)
+    if [[ "$link" == "$BREW_PREFIX/opt/node@"*"/bin/$command_name" && "$link" != "$node_bin/$command_name" ]]; then
       if [[ -x "$node_bin/$command_name" ]]; then
         ln -sfn "$node_bin/$command_name" "$HOME/.local/bin/$command_name" || return 1
       else
@@ -52,19 +53,14 @@ stage_macos_cli() {
 # SDK 591.0.0's launcher selects python3.14 from PATH before generic Python.
 install_google_cloud_macos() {
   [[ "${OS_KIND:-}" == macos ]] || return 0
-  local sdk="$HOME/.local/share/google-cloud-sdk" arch tmp status=0 tool
-  case "$(uname -m)" in
-    arm64|aarch64) arch=arm ;;
-    x86_64|amd64) arch=x86_64 ;;
-    *) return 1 ;;
-  esac
+  local sdk="$HOME/.local/share/google-cloud-sdk" tmp status=0 tool
   if [[ ! -x "$sdk/bin/gcloud" ]]; then
     if [[ -e "$sdk" || -L "$sdk" ]]; then
       warn "preserving an incomplete Google Cloud SDK at $sdk"
       return 1
     fi
     tmp=$(mktemp -d) || return 1
-    if ! curl -fsSL "$GOOGLE_CLOUD_MACOS_DOWNLOAD_BASE/google-cloud-cli-darwin-${arch}.tar.gz" -o "$tmp/sdk.tar.gz" \
+    if ! curl -fsSL "$GOOGLE_CLOUD_MACOS_DOWNLOAD_BASE/google-cloud-cli-darwin-arm.tar.gz" -o "$tmp/sdk.tar.gz" \
         || ! tar -xzf "$tmp/sdk.tar.gz" -C "$tmp" \
         || ! mkdir -p "$HOME/.local/share" \
         || ! mv "$tmp/google-cloud-sdk" "$sdk"; then

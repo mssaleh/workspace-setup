@@ -52,10 +52,10 @@ config_json_read() {
 }
 
 config_sha256() {
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
-  elif command -v sha256sum >/dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
   else
     return 1
   fi
@@ -192,11 +192,12 @@ config_is_legacy_link() {
   [[ -L "$dst" ]] || return 1
   target=$(readlink "$dst")
 
-  # Links made by every prior version used a checkout named workspace-setup.
-  # Also recognize a link directly to this payload when setup.sh is run from a
-  # clone. The -ef test covers relative links without requiring GNU readlink.
+  # Earlier versions linked files into the dotfiles/ of a checkout named
+  # workspace-setup. Also recognize a link directly to this payload when
+  # setup.sh is run from a clone. The -ef test covers relative links without
+  # requiring GNU readlink.
   case "$target" in
-    workspace-setup/*|*/workspace-setup/*|workspace-setup|*/workspace-setup) return 0 ;;
+    workspace-setup/dotfiles/*|*/workspace-setup/dotfiles/*) return 0 ;;
   esac
   [[ -e "$dst" && "$dst" -ef "$src" ]]
 }
@@ -305,10 +306,11 @@ config_adopt_shipped() {
   info "adopted the shipped version of $dst (previous content kept at $backup)"
 }
 
+# config_record_conflict <destination> [source] [mode]
 config_record_conflict() {
-  local dst="$1" src="${2:-}"
+  local dst="$1" src="${2:-}" mode="${3:-0644}"
 
-  if [[ -n "$src" ]] && config_adopt_requested "$dst" && config_adopt_shipped "$src" "$dst"; then
+  if [[ -n "$src" ]] && config_adopt_requested "$dst" && config_adopt_shipped "$src" "$dst" "$mode"; then
     config_emit_merge_reason
     return 0
   fi
@@ -411,12 +413,12 @@ install_regular_file() {
       # checkout. Postflight reports the ambiguity instead of losing edits.
       config_atomic_replace "$dst" "$dst" "$mode"
       CONFIG_MIGRATED_COUNT=$((CONFIG_MIGRATED_COUNT + 1))
-      config_record_conflict "$dst" "$src"
+      config_record_conflict "$dst" "$src" "$mode"
       [[ "$CONFIG_LAST_ACTION" != conflict ]] \
         || warn "  detached legacy link without replacing its user-edited content"
     else
       target=$(readlink "$dst")
-      config_record_conflict "$dst" "$src"
+      config_record_conflict "$dst" "$src" "$mode"
       [[ "$CONFIG_LAST_ACTION" != conflict ]] || warn "  non-setup symlink target: $target"
     fi
     return 0
@@ -479,7 +481,7 @@ install_regular_file() {
           CONFIG_KEPT_COUNT=$((CONFIG_KEPT_COUNT + 1))
           CONFIG_LAST_ACTION=kept
           info "kept $dst: it works but is not the shipped version, so it is not updated"
-          info "  adopt the shipped version with: CONFIG_ADOPT=$(basename "$dst") bash setup.sh"
+          info "  adopt the shipped version with: CONFIG_ADOPT=$(printf %q "$dst") bash setup.sh"
           ;;
         *)
           CONFIG_UNCHANGED_COUNT=$((CONFIG_UNCHANGED_COUNT + 1))
@@ -493,8 +495,8 @@ install_regular_file() {
   # The only conflict where installing the shipped file is meaningful: a regular
   # file whose content simply is not recognised. CONFIG_ADOPT resolves it;
   # without that it stays preserved exactly as before.
-  config_record_conflict "$dst" "$src"
+  config_record_conflict "$dst" "$src" "$mode"
   [[ "$CONFIG_LAST_ACTION" == conflict ]] || return 0
   warn "  content is neither current nor a known historical setup version"
-  warn "  adopt the shipped version with: CONFIG_ADOPT=$(basename "$dst") bash setup.sh"
+  warn "  adopt the shipped version with: CONFIG_ADOPT=$(printf %q "$dst") bash setup.sh"
 }

@@ -3,9 +3,8 @@
 # Compose v2 on Ubuntu. macOS skips this stage (uses Apple's
 # native `container` CLI instead — see stage_container.sh).
 #
-# Idempotent: re-running is safe. The apt repo + key writes overwrite in
-# place; apt install is a no-op if already at the latest version; usermod
-# -aG docker is idempotent (the -a appends, won't duplicate).
+# Idempotent: a complete, responsive installation returns before any apt
+# transaction; the key and repo writes change only what differs.
 #
 # Source: https://docs.docker.com/engine/install/ubuntu/
 
@@ -17,16 +16,19 @@
 # `-y` is required: apt-get prompts on any removal and a setup run has no one to
 # answer, so without it the step aborts and removes nothing. containerd and runc
 # carry reverse dependencies, so the cascade is named before it runs.
+docker_conflicting_installed() {
+  dpkg --get-selections "${DOCKER_CONFLICTING_PACKAGES[@]}" 2>/dev/null | awk '$2 == "install" { print $1 }'
+}
+
 docker_remove_conflicting_packages() {
   local conflicts=()
-  mapfile -t conflicts < <(dpkg --get-selections "${DOCKER_CONFLICTING_PACKAGES[@]}" 2>/dev/null \
-    | awk '$2 == "install" { print $1 }')
+  mapfile -t conflicts < <(docker_conflicting_installed)
   ((${#conflicts[@]})) || return 0
 
   info "removing conflicting packages: ${conflicts[*]}"
   apt_report_removals remove \
     'they depend on the runtimes containerd.io replaces' \
-    "${conflicts[@]}"
+    "${conflicts[@]}" || { warn "could not simulate removing ${conflicts[*]}; leaving them installed"; return 1; }
   if ! sudo "${APT_ENV[@]}" "$PKGMGR" remove -y "${conflicts[@]}"; then
     warn "could not remove the conflicting packages: ${conflicts[*]}"
     warn "  Docker Engine may fail to install while they are present"
@@ -41,13 +43,6 @@ stage_docker() {
     return 0
   fi
 
-  # Only apt-based distros are supported here. Fedora/Arch would need their
-  # own Docker repo URLs (download.docker.com/linux/fedora, /arch).
-  if [[ "$PKGMGR" != apt && "$PKGMGR" != apt-get ]]; then
-    warn "Docker Engine stage: only apt is supported (got PKGMGR=$PKGMGR) — skipping. Install Docker manually for $DISTRO."
-    return 0
-  fi
-
   # The Snap owns a separate daemon and data root; apt is not a migration.
   # https://github.com/canonical/docker-snap#changing-the-data-root-directory
   if snap_package_installed docker; then
@@ -59,7 +54,7 @@ stage_docker() {
   # A complete official install is already converged. Avoid rewriting apt
   # sources/keys or running package transactions on every setup rerun.
   local official_ready=1 docker_pkg
-  for docker_pkg in docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; do
+  for docker_pkg in "${DOCKER_ENGINE_PACKAGES[@]}"; do
     apt_package_installed "$docker_pkg" || official_ready=0
   done
   if ((official_ready)); then
@@ -85,21 +80,10 @@ stage_docker() {
     return 0
   fi
 
-  local docker_repo_os
-  case "$DISTRO" in
-    ubuntu) docker_repo_os=ubuntu ;;
-    *)
-      warn "Docker Engine stage requires Ubuntu; detected DISTRO=$DISTRO"
-      return 1
-      ;;
-  esac
+  # setup.sh accepts only Ubuntu 26.04 on Linux.
+  local docker_repo_os=ubuntu
 
-  # --- 1. Pre-clean conflicting packages (Docker docs canonical command) ---
-  # Reported, not fatal: the Engine install may succeed anyway, and if it does
-  # not, its own error is the more useful one.
-  docker_remove_conflicting_packages || true
-
-  # --- 2. Add Docker's official GPG key (new keyrings pattern, NOT apt-key) ---
+  # --- 1. Add Docker's official GPG key (new keyrings pattern, NOT apt-key) ---
   # apt-key is deprecated (Debian apt-key(8) manpage: "Use of apt-key is
   # deprecated"). The 2026 pattern: place the ASCII-armored key in
   # /etc/apt/keyrings/ and reference it via Signed-By: in the deb822 .sources
@@ -116,7 +100,7 @@ stage_docker() {
     return 1
   fi
 
-  # --- 3. Add the apt repository (deb822 .sources format — official 2026 form) ---
+  # --- 2. Add the apt repository (deb822 .sources format — official 2026 form) ---
   # The suite is the Ubuntu codename. Architecture is resolved
   # via `dpkg --print-architecture` so the same script works on amd64 and arm64.
   # This setup supports the amd64 and arm64 workstation/server architectures.
@@ -147,6 +131,16 @@ stage_docker() {
     info "added the Docker $docker_repo_os apt repo (deb822) for $codename / $arch"
   fi
 
+  if ! sudo "${APT_ENV[@]}" "$PKGMGR" update; then
+    warn "apt update failed after adding the Docker repo — skipping Docker Engine"
+    return 1
+  fi
+
+  # --- 3. Pre-clean conflicting packages (Docker docs canonical command) ---
+  # Only once the official archive can replace them. Reported, not fatal: the
+  # Engine install may succeed anyway, and if not, its own error says why.
+  docker_remove_conflicting_packages || true
+
   # --- 4. Install Docker Engine + Compose v2 + BuildKit ---
   # Packages (verified present in resolute/stable/binary-{amd64,arm64}/Packages):
   #   docker-ce            — the daemon (ships docker.service + docker.socket)
@@ -156,13 +150,8 @@ stage_docker() {
   #   docker-compose-plugin — Docker Compose v2 (provides `docker compose`)
   # The postinst enables + starts docker.service automatically on systemd hosts.
   info "installing docker-ce + docker-ce-cli + containerd.io + docker-buildx-plugin + docker-compose-plugin…"
-  if ! sudo "${APT_ENV[@]}" "$PKGMGR" update 2>/dev/null; then
-    warn "apt update failed after adding Docker repo — skipping install (check /etc/apt/sources.list.d/docker.sources)"
-    return 1
-  fi
-  local docker_packages=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
-  if ! apt_report_removals install '' "${docker_packages[@]}" \
-      || ! apt_install_packages "${docker_packages[@]}"; then
+  if ! apt_report_removals install '' "${DOCKER_ENGINE_PACKAGES[@]}" \
+      || ! apt_install_packages "${DOCKER_ENGINE_PACKAGES[@]}"; then
     warn "Docker Engine install failed — see https://docs.docker.com/engine/install/$docker_repo_os/"
     return 1
   fi

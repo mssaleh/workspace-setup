@@ -54,6 +54,7 @@ printf 'stage_packages() { printf "%%s\\n" "${INSTALL_RECOMMENDS:-1}" > "$LINUX_
 printf 'stage_command_providers() { :; }\n' >> "$fixture/scripts/stage_packages.sh"
 printf 'stage_reconcile_cli_providers() { :; }\n' >> "$fixture/scripts/stage_packages.sh"
 printf 'agent_browser_ensure_browser() { :; }\n' >> "$fixture/scripts/stage_toolchains.sh"
+printf 'setup_plan() { :; }\n' > "$fixture/scripts/plan.sh"
 
 run_linux_setup() {
   : > "$calls"
@@ -208,6 +209,8 @@ for function_name in \
     postflight_ssh_agent \
     postflight_agent_browser \
     postflight_packages \
+    postflight_linux_workstation \
+    postflight_ppa_sources \
     postflight_apparmor_attachments \
     postflight_apparmor_edge \
     postflight_legacy_tmux \
@@ -238,6 +241,8 @@ postflight_configs
 postflight_ssh_agent
 postflight_agent_browser
 postflight_packages
+postflight_linux_workstation
+postflight_ppa_sources
 postflight_apparmor_attachments
 postflight_apparmor_edge
 postflight_legacy_tmux

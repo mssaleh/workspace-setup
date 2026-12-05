@@ -25,6 +25,7 @@ host_tests=(
   test_macos_update.sh
   test_linux_update.sh
   test_upstream_currency.sh
+  test_plan.sh
   test_upstream_downloads.sh
   test_dotfiles_stage.sh
   test_kitty_platform_layer.sh

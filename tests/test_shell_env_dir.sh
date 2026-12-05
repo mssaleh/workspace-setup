@@ -434,7 +434,7 @@ PROFILE
 
   stage_dotfiles > "$TEST_TMP/provider-path.log" 2>&1
   head -n "$original_lines" "$HOME/.profile" | cmp -s "$TEST_TMP/profile-before" -
-  [[ "$(config_file_mode "$HOME/.profile")" == 600 ]]
+  [[ "$(config_file_mode "$HOME/.profile")" == 600 ]] || exit 1
   env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -ec '
     . "$HOME/.profile"
     [ "$WORKSPACE_PROFILE_CUSTOM" = kept ]
@@ -442,7 +442,7 @@ PROFILE
   '
   merged_profile=$(sha256_of "$HOME/.profile")
   stage_dotfiles > "$TEST_TMP/provider-path-rerun.log" 2>&1
-  [[ "$(sha256_of "$HOME/.profile")" == "$merged_profile" ]]
+  [[ "$(sha256_of "$HOME/.profile")" == "$merged_profile" ]] || exit 1
 )
 
 printf 'host-local environment tests: ok\n'

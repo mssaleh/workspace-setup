@@ -16,6 +16,13 @@ ensure_brew_cask() {
   fi
 }
 
+# The Terminal.app profile setup imports is named Workspace: macOS 27 ships and
+# selects its own "Clear Dark", so that name would not tell the two apart.
+apple_terminal_profile_exists() {
+  defaults read com.apple.Terminal 'Window Settings' 2>/dev/null \
+    | grep -Eq '^[[:space:]]*"?Workspace"?[[:space:]]*='
+}
+
 detect_host_context() {
   HOST_PROFILE=${HOST_PROFILE:-workstation}
   case "$HOST_PROFILE" in
@@ -32,7 +39,9 @@ detect_host_context() {
     SESSION_KIND=noninteractive
   elif [[ -n "${SETUP_SESSION_KIND:-}" ]]; then
     SESSION_KIND=$SETUP_SESSION_KIND
-  elif [[ ! -t 0 || ! -t 1 ]]; then
+  # Output, not stdin: `curl | bash` at a local terminal reads the script from
+  # a pipe.
+  elif [[ ! -t 1 || ! -t 2 ]]; then
     SESSION_KIND=noninteractive
   else
     SESSION_KIND=local

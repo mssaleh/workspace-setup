@@ -225,4 +225,16 @@ printf '[{"name":"registered","source":"directory","path":"/fixture","installLoc
 assert_eq "native marketplace readback keeps names" \
   "$(json_mcp_block "$work/marketplaces.json" marketplaces)" registered
 
+# Copilot 1.0.121 lists the servers it ships with "source": "builtin".
+cat > "$work/copilot.json" <<'JSON'
+{"mcpServers": {
+  "github-mcp-server": {"type": "http", "url": "https://api.example/mcp/readonly", "source": "builtin", "enabled": true},
+  "computer-use": {"command": "/cache/plugins/computer-use/mcp", "args": [], "source": "builtin", "enabled": false},
+  "docs": {"type": "http", "url": "https://docs.example/mcp", "source": "user", "tools": ["*"]}
+}}
+JSON
+assert_eq "builtin entries are marked, user ones are plain" \
+  "$(json_mcp_block "$work/copilot.json" mcpServers full | cut -f1,2,5)" \
+  "$(printf 'github-mcp-server\tremote\tbuiltin\ncomputer-use\tstdio\tbuiltin\ndocs\tremote\tplain')"
+
 test_summary
